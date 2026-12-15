@@ -139,6 +139,7 @@ def items():
             v, node, st, w = C.verdict(lambda w, n=n: w.checks[n])
             it |= {"v": v, "c": {"REACH": "reach", "TRICK": "tricky", "AFTER": "after", "BLOCK": "blocked"}[v[:5]]}
             if node: it["route"] = route(n, v, node, st, w)
+            if (wi := C.wish(n)) and node: it |= {"c": "wish", "wish": wi}      # ponytail: a blocked wish stays blocked
         out.append(it)
     return out
 

@@ -229,9 +229,27 @@ for r in [e[2] for e in G["edges"]] + [e[4] for e in G["events"]] + [c[2] for c 
 EVENT = {e[0]: (e[1], e[2], e[3]) for e in G["events"]}
 
 # --- what is already done -------------------------------------------------------------------------
-QUESTDONE = {"Savage Beastfly - Mask Shard": "Beastfly Hunt", "Balm for the Wounded - Spool Fragment": "Save Sherma",
-             "Great Taste of Pharloom - Pale Oil": "Great Gourmand", "Crawbug Clearing (Creige) - Crafting Kit": "Crow Feathers",
-             "Volatile Flintbeetles - Memory Locket": "Rock Rollers"}
+# Given for finishing a wish: location -> (the save's quest names, what the wish asks). From quests.bundle and EN_Quests (game 1.1.33404).
+WISH = {"Bugs of Pharloom - Tool Pouch": (("Journal",), "Fill the Hunter's Journal (the wish counts 100 entries), then show it to Nuu at the Halfway Home in Greymoor."),
+        "Savage Beastfly - Mask Shard": (("Beastfly Hunt",), "Bellhart's wish board: track the Savage Beastfly in the Far Fields and defeat it."),
+        "Balm for the Wounded - Spool Fragment": (("Save Sherma",), "For Sherma of Songclave: find Sherma, who was travelling to the Citadel's Whiteward."),
+        "Great Taste of Pharloom - Pale Oil": (("Great Gourmand",), "For Mergwin of the Citadel: bring five rare delicacies of Pharloom."),
+        "Crawbug Clearing (Creige) - Crafting Kit": (("Crow Feathers",), "For Creige of the Halfway Home: collect 25 Ragpelts from Crawbugs in Greymoor."),
+        "Volatile Flintbeetles - Memory Locket": (("Rock Rollers",), "Bone Bottom's wish board: defeat 3 Flintbeetles in the Marrow for their Flintgems."),
+        "The Hidden Hunter - Mask Shard": (("Ant Trapper",), "For Gilly of Far Fields: track who stole Gilly's keepsake, near the Bellshrine between Deep Docks and Far Fields."),
+        "Dark Hearts - Mask Shard": (("Destroy Thread Cores",), "Bellhart's wish board: destroy 12 Void Masses around Pharloom."),
+        "Ecstasy of the End - Pale Oil": (("Flea Games",), "For Fleamaster Mooshka of Fleatopia: get the high score in all three Flea Games."),
+        "Flea Brew": (("Save the Fleas",), "Find fleas across Pharloom and guide them to the Flea Caravan."),
+        "Crest: Witch": (("Doctor Curse Cure",), "For Yarnaby of Greymoor: get Steel Spines from Crull and Benjin in Sinner's Road."),
+        "Tacks": (("Roach Killing",), "For Crull and Benjin of Sinner's Road: collect 10 Roach Guts from Muckroaches there."),
+        "Reserve Bind": (("Song Knight",), "Track the Second Sentinel by the markers left near Songclave."),
+        "Longclaw": (("Huntress Quest", "Huntress Quest Runt"), "For Huntress in the Putrified Ducts: collect organs with tools to feed the brood.")}
+ACCEPTED = {n for n, d in saved("QuestCompletionData").items() if d["IsAccepted"]}
+def wish(n):
+    """(asks, 'done' | 'accepted' | 'not taken') for a wish reward, else None."""
+    if n not in WISH: return None
+    qs, asks = WISH[n]
+    return asks, "done" if QUESTS & set(qs) else "accepted" if ACCEPTED & set(qs) else "not taken"
 FLAGDONE = {"Bone Bottom Shop - Mask Shard (Grindle in Act 3)": "PurchasedBonebottomHeartPiece", "Songclave Shop - Mask Shard": "MerchantEnclaveShellFragment",
             "Songclave Shop - Spool Fragment": "MerchantEnclaveSpoolPiece", "Frey (Bellhart) - Spool Fragment": "PurchasedBelltownSpoolSegment",
             "Grindle (Blasted Steps) - Spool Fragment": "purchasedGrindleSpoolPiece", "Bell Beast - Silk Heart": "defeatedBellBeast",
@@ -244,7 +262,7 @@ def taken(n):
     """True / False from the save, None when the save can't say."""
     l = G["locations"].get(n, {})
     if n in HAVE: return HAVE[n]
-    if n in QUESTDONE: return QUESTDONE[n] in QUESTS
+    if n in WISH: return wish(n)[1] == "done"
     if n in FLAGDONE: return g(FLAGDONE[n])
     if "flag" in l: return g(l["flag"])
     if "Flea" in n and "SavedFlea_" + l.get("scene", "") in P: return g("SavedFlea_" + l["scene"])
@@ -348,6 +366,7 @@ def show(q):
         print(f"{n}  [{l.get('scene', G['rooms'][CHECKS[n][0][0].split('#')[0]])}]  " +
               ("ALREADY TAKEN" if tk else v + ("" if tk is False else "  (save can't say if taken)")))
         if raw: print(f"    there: {raw}")
+        if (wi := wish(n)): print(f"    wish ({wi[1]}): {wi[0]}")
         if node and not tk:
             ev = next((c[0] for nd, cl in t(w) if nd == node for c in cl if c[0] <= st[1] and c[1] <= st[2]), ())
             rooms, fights = path(node, st, ev, w)

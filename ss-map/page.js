@@ -3,7 +3,7 @@
   const M = SS.map, R = SS.rooms, $ = (q) => document.querySelector(q);
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
   const VERDICT = { reach: ['Reachable', 'You can get this now.'], tricky: ['Tricky', 'Needs precise movement or an easy skip.'], after: ['After another pickup', ''],
-    blocked: ['Blocked', ''], taken: ['Taken', ''] };
+    wish: ['Wish reward', 'Given for finishing a wish, not picked up here. The route goes to where it is handed over.'], blocked: ['Blocked', ''], taken: ['Taken', ''] };
   const phone = matchMedia('(max-width: 760px)');
   const pt = (x, y) => L.latLng(-y, x);
 
@@ -61,7 +61,7 @@
   if (bench.at) L.marker(pt(bench.at[0], bench.at[1]), { pane: 'line', interactive: false, icon: L.divIcon({ className: '', iconSize: [0, 0], html: `<div class="here">${phone.matches ? 'Bench' : 'Your last bench'}</div>` }) }).addTo(map);
 
   /* ── Pins ── */
-  const on = { v: new Set(['reach', 'tricky', 'after', 'blocked']), k: new Set(D.kinds.filter((k) => k[2]).map((k) => k[0])) };
+  const on = { v: new Set(['reach', 'tricky', 'after', 'wish', 'blocked']), k: new Set(D.kinds.filter((k) => k[2]).map((k) => k[0])) };
   const iconOf = (i) => D.icons[i.n] || D.icons[D.kinds.find((k) => k[0] === i.k)[1]];
   const PLACE = { room: 'Only the room is known, so the pin is in its middle.', off: 'The game has it outside the shape the map draws for its room, so this spot is approximate.', door: 'It is inside a room the map doesn\'t draw, so the pin is at that room\'s door.' };
   const pins = L.layerGroup().addTo(map);
@@ -231,9 +231,10 @@
     const box = $('#detail'), i = picked; $('#rows').before(fix); box.hidden = !i; box.replaceChildren();
     if (!i) return;
     const back = el('button', 'back', 'Close'); back.onclick = () => pick(null);
-    const v = el('div', `verdict c-${i.c}`); v.append(el('i', 'g'), el('span', '', i.c === 'reach' || i.c === 'tricky' ? VERDICT[i.c][0] : i.v[0] + i.v.slice(1).replace(/^(FTER|LOCKED)/, (m) => m.toLowerCase())));
+    const v = el('div', `verdict c-${i.c}`); v.append(el('i', 'g'), el('span', '', i.c === 'reach' || i.c === 'tricky' || i.c === 'wish' ? VERDICT[i.c][0] : i.v[0] + i.v.slice(1).replace(/^(FTER|LOCKED)/, (m) => m.toLowerCase())));
     box.append(back, el('h2', '', i.n), v);
     if (VERDICT[i.c][1]) box.append(el('p', 'note', VERDICT[i.c][1]));
+    if (i.wish) box.append(el('p', 'note', `The wish: ${i.wish[0]} (${{ accepted: 'you have accepted it', 'not taken': 'you haven\'t accepted it yet' }[i.wish[1]]})`));
     if (!i.sure) box.append(el('p', 'note warn', 'The save can\'t say whether you already have this.'));
     if (!i.at) box.append(el('p', 'note warn', 'Its place is unknown, so it has no pin.')); else if (PLACE[i.at[2]]) box.append(el('p', 'note warn', PLACE[i.at[2]]));
     if (i.req && !/^(nothing|none)\.?$/i.test(i.req)) box.append(el('p', 'note', `Needed there: ${i.req}`));

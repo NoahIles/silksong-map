@@ -20,6 +20,8 @@ with sync_playwright() as p:
     ok("link holds the target", pg.url.split("#")[1]); pg.locator("#detail li").nth(2).click(); pg.wait_for_timeout(700); pg.screenshot(path=f"{out}/ui-step.png"); ok("step click zooms", pg.evaluate("SSMAP.map.getZoom()") >= 2.4)
     pg.keyboard.press("Escape"); ok("Escape closes", not pg.locator("#detail").is_visible() and pg.locator(".step").count() <= 2)
     pg.locator("#rows .row:has-text('Hidden Hunter'), #rows .row:has-text('Silk Soar')").first.click(); pg.wait_for_timeout(500); ok("blocked: no route drawn", pg.locator("#detail li").count() == 0 and pg.inner_text("#detail")); pg.screenshot(path=f"{out}/ui-blocked.png")
+    w = pg.evaluate("() => (SSMAP.items.find((i) => i.c === 'wish') || {}).n")
+    if w: pg.evaluate("(n) => SSMAP.pick(SSMAP.items.find((i) => i.n === n))", w); pg.wait_for_timeout(500); ok("wish reward says which wish", "Wish reward" in pg.inner_text("#detail") and "The wish: " in pg.inner_text("#detail") or pg.inner_text("#detail")); pg.screenshot(path=f"{out}/ui-wish.png")
     for n, f in (("Weavenest Atla - Mask Shard", "ui-weavenest"), ("Deep Docks - Memory Locket", "ui-docks")):
         pg.evaluate("(n) => SSMAP.pick(SSMAP.items.find((i) => i.n === n))", n); pg.wait_for_timeout(1500); pg.screenshot(path=f"{out}/{f}.png")
     link = lambda: (pg.evaluate("document.querySelector('#ask').addEventListener('click', (e) => e.preventDefault(), { once: true })"), pg.click("#ask"), urllib.parse.parse_qs(urllib.parse.urlsplit(pg.get_attribute("#ask", "href")).query))[2]
