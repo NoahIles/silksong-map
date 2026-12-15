@@ -19,6 +19,7 @@ KINDS = [  # kind, icon (file in art/pins), shown at first, name pattern
  ("Melody", "Conductor Melody", 1, r"Melody$"), ("Memory Locket", "Memory Lockets", 1, r"Memory Locket"), ("Crest", "Crests", 1, r"^Crest: "),
  ("Kit or pouch", "Tool Pouch", 1, r"Crafting Kit|Tools? Pouch"), ("Pale Oil", "Pale Oil", 1, r"Pale Oil"),
  ("Needle", "Needle Upgrades", 1, r"^Pinmaster Plinney: "), ("Everbloom", "Everbloom", 1, r"^Everbloom$"),
+ ("Crest upgrade", "Crests", 1, r"Vesticrest$|^Evolved Hunter Crest$"),
  ("Ability", "Abilities", 0, "^(%s)$" % "|".join(map(re.escape, ["Silk Soar", "Cling Grip", "Faydown Cloak", "Clawline", "Swift Step", "Drifter's Cloak", "Needolin", "Needle Strike", "Elegy of the Deep", "Beastling Call", "Sylphsong"]))),
  ("Silk Skill", "Skills", 0, "^(Silkspear|Thread Storm|Sharpdart|Rune Rage|Cross Stitch|Pale Nails)$"),
  ("Key", "Keys", 0, r"\bKey\b(?!.*Mask Shard)"), ("Boss", "First Time Kill", 0, r"^Boss: "), ("Lost Flea", "Fleas", 0, r"^(?!.*(?i:bounty|bonus|rosaries)).*Flea\b(?! (Caravan|Brew))"),

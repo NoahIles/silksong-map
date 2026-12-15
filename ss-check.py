@@ -15,7 +15,8 @@ from collections import deque
 G = json.load(gzip.open(os.path.join(os.path.dirname(os.path.realpath(__file__)), "logic", "ss_graph.json.gz")))
 # Count towards 100%, and the logic has them only as events or not at all: [name, node, requirement]
 G["checks"] += [
- ["Sylphsong", "weavenest-atla/weavenest-atla-eva#eva-pod", {"raw": "32 open crest slots, not counting the Hunter's once it is upgraded", "dnf": [["received:32 crest slots"]]}],
+ *[[n, "weavenest-atla/weavenest-atla-eva#eva-pod", {"raw": f"Talk to Eva with {k} open crest slots, not counting the Hunter's once it is upgraded", "dnf": [[f"received:{k} crest slots"]]}]
+   for n, k in (("Yellow Vesticrest", 12), ("Blue Vesticrest", 20), ("Evolved Hunter Crest", 27), ("Sylphsong", 32))],  # Eva's thresholds, from the randomizer's eva.py
  ["Hunter's Heart", "far-fields/memory-karmelita#arena", {"raw": "Beat Skarrsinger Karmelita", "dnf": [["event:mapper/26dd56dc-f3c6-4c9e-a181-6ee04d115736", "state:act-3"]]}],
  ["Pollen Heart", "grand-gate/nyleth-fight#room", {"raw": "Beat Nyleth", "dnf": [["event:mapper/aaa5b6fd-8789-470e-8c34-46fa8674a4ce", "state:act-3"]]}]]
 for c in G["checks"]:
@@ -84,7 +85,8 @@ LOCKED = {"Reaper": (7, (2, 3, 5)), "Wanderer": (7, (2, 3, 4)), "Warrior": (5, (
           "Hunter": (7, (4, 5, 6)), "Seafarer": (7, (2, 3, 4))}
 SLOTS = sum(n - sum(not (i < len(s) and s[i]["IsUnlocked"]) for i in shut) for c, (n, shut) in LOCKED.items()
             if c in CRESTS and c + "_v2" not in CRESTS for s in [saved("ToolEquips")[c].get("Slots") or []])
-HAVE.update({"Sylphsong": g("HasBoundCrestUpgrader"), "Everbloom": BAG.get("White Flower", 0) > 0, "32 crest slots": SLOTS >= 32})
+HAVE.update({"Sylphsong": g("HasBoundCrestUpgrader"), "Everbloom": BAG.get("White Flower", 0) > 0, "Yellow Vesticrest": g("UnlockedExtraYellowSlot"), "Blue Vesticrest": g("UnlockedExtraBlueSlot"),
+             "Evolved Hunter Crest": "Hunter_v3" in CRESTS, **{f"{k} crest slots": SLOTS >= k for k in (12, 20, 27, 32)}})
 RELIC = {"Weaver Effigy (Keelal, Shellwood)": "Weaver Totem Witch", "Weaver Effigy (Camora, Moss Grotto)": "Weaver Totem Bonetown_upper_room",
          "Weaver Effigy (Atla, The Slab)": "Weaver Totem Slab_Bottom", "Psalm Cylinder (East Whispering Vaults)": "Psalm Cylinder Library Roof",
          "Psalm Cylinder (Underworks)": "Psalm Cylinder Ward", "Psalm Cylinder (Vaultkeeper Cardinius)": "Psalm Cylinder Librarian",
@@ -292,7 +294,7 @@ def verdict(target):
             word = f"AFTER {', '.join(first) or 'other pickups'}" + ("" if tier == 0 else " (TRICKY)")
         return word, node, st, w
     w = state(1, True)[0]
-    miss = [i for i in (*MISSING, "32 crest slots") if w.can(target, w.reach(extra={i}, collect=True))]
+    miss = [i for i in (*MISSING, "20 crest slots", "27 crest slots", "32 crest slots") if w.can(target, w.reach(extra={i}, collect=True))]
     return "BLOCKED" + (f": needs {' or '.join(miss)}" if miss else ": needs a later act, a quest step, or rooms the logic doesn't map"), None, None, w
 
 
