@@ -1,0 +1,389 @@
+#!/usr/bin/env python3
+"""Silksong room logic (Archipelago randomizer, see ss-build-logic.py) evaluated against a save.
+
+  ss-save.sh | ss-check.py              -> upgrades obtainable now, and what each missing ability unlocks
+  ss-save.sh | ss-check.py Whiteward    -> verdict, requirement and path for matching locations/bosses/rooms
+  ss-save.sh | ss-check.py --selftest   -> everything the save holds must come out reachable
+
+REACHABLE = with what the save holds. TRICKY = also needs precise movement or an easy skip.
+AFTER x = x is itself obtainable now, get it first. BLOCKED = needs something not obtainable yet.
+Fights are assumed winnable and are listed on the path. Rosary prices are assumed affordable.
+"""
+import gzip, json, os, re, sys
+from collections import deque
+
+G = json.load(gzip.open(os.path.join(os.path.dirname(os.path.realpath(__file__)), "logic", "ss_graph.json.gz")))
+# Count towards 100%, and the logic has them only as events or not at all: [name, node, requirement]
+G["checks"] += [
+ ["Sylphsong", "weavenest-atla/weavenest-atla-eva#eva-pod", {"raw": "32 open crest slots, not counting the Hunter's once it is upgraded", "dnf": [["received:32 crest slots"]]}],
+ ["Hunter's Heart", "far-fields/memory-karmelita#arena", {"raw": "Beat Skarrsinger Karmelita", "dnf": [["event:mapper/26dd56dc-f3c6-4c9e-a181-6ee04d115736", "state:act-3"]]}],
+ ["Pollen Heart", "grand-gate/nyleth-fight#room", {"raw": "Beat Nyleth", "dnf": [["event:mapper/aaa5b6fd-8789-470e-8c34-46fa8674a4ce", "state:act-3"]]}]]
+for c in G["checks"]:
+    if c[0] == "Everbloom": c[2]["raw"] = "Act 3, Silk Soar and three of the four Old Hearts"
+S = json.load(sys.stdin)
+P = S["playerData"]
+g = lambda k: bool(P.get(k))
+saved = lambda k: {e["Name"]: e["Data"] for e in (P.get(k) or {}).get("savedData", [])}
+TOOLS = {n for n, d in saved("Tools").items() if d["IsUnlocked"]}
+CRESTS = {n for n, d in saved("ToolEquips").items() if d["IsUnlocked"]}
+RELICS = {n for n, d in saved("Relics").items() if d["IsCollected"]}
+QUESTS = {n for n, d in saved("QuestCompletionData").items() if d["IsCompleted"]}
+BAG = {n: d["Amount"] for n, d in saved("Collectables").items()}
+BOOLS = {(b["SceneName"].lower(), b["ID"]): b["Value"] for b in S["sceneData"]["persistentBools"]["serializedList"]}
+done = lambda scene, i: bool(BOOLS.get((scene.lower(), i)))
+ACT = 3 if g("act3_wokeUp") or g("blackThreadWorld") else 2 if g("act2Started") else 1
+
+# Names the logic uses -> what the save says. Field and asset names come from the mod's ItemSet.cs.
+HAVE = {
+ "Silk Soar": g("hasSuperJump"), "Cling Grip": g("hasWalljump"), "Faydown Cloak": g("hasDoubleJump"),
+ "Clawline": g("hasHarpoonDash"), "Swift Step": g("hasDash"), "Drifter's Cloak": g("hasBrolly"),
+ "Needolin": g("hasNeedolin"), "Needle Strike": g("hasChargeSlash"), "Silkspear": g("hasNeedleThrow"),
+ "Thread Storm": g("hasThreadSphere"), "Sharpdart": g("hasSilkCharge"), "Rune Rage": g("hasSilkBomb"),
+ "Cross Stitch": g("hasParry"), "Pale Nails": g("hasSilkBossNeedle"), "Elegy of the Deep": g("UnlockedFastTravelTeleport"),
+ "White Key": g("collectedWardKey"), "Surgeon's Key": g("collectedWardBossKey"), "Architect's Key": g("PurchasedArchitectKey"),
+ "Key of Indolent": g("HasSlabKeyA"), "Key of Heretic": g("HasSlabKeyB"), "Key of Apostate": g("HasSlabKeyC"),
+ "Vaultkeeper's Melody": g("HasMelodyLibrarian"), "Architect's Melody": g("HasMelodyArchitect"), "Conductor's Melody": g("HasMelodyConductor"),
+ "Hunter's Heart": g("CollectedHeartHunter"), "Encrusted Heart": g("CollectedHeartCoral"),
+ "Pollen Heart": g("CollectedHeartFlower"), "Conjoined Heart": g("CollectedHeartClover"),
+ "Bell: The Marrow": g("bellShrineBoneForest"), "Bell: Deep Docks": g("bellShrineWilds"), "Bell: Greymoor": g("bellShrineGreymoor"),
+ "Bell: Shellwood": g("bellShrineShellwood"), "Bell: Bellhart": g("bellShrineBellhart"),
+ "Crest: Hunter": "Hunter" in CRESTS, "Crest: Reaper": "Reaper" in CRESTS, "Crest: Wanderer": "Wanderer" in CRESTS,
+ "Crest: Beast": "Warrior" in CRESTS, "Crest: Witch": "Witch" in CRESTS, "Crest: Architect": "Toolmaster" in CRESTS, "Crest: Shaman": "Spell" in CRESTS,
+ "Bellway: Deep Docks": g("UnlockedDocksStation"), "Bellway: Far Fields": g("UnlockedBoneforestEastStation"),
+ "Bellway: Greymoor": g("UnlockedGreymoorStation"), "Bellway: Bellhart": g("UnlockedBelltownStation"),
+ "Bellway: Shellwood": g("UnlockedShellwoodStation"), "Bellway: Blasted Steps": g("UnlockedCoralTowerStation"),
+ "Bellway: The Slab": g("UnlockedPeakStation"), "Bellway: Grand Bellway": g("UnlockedCityStation"),
+ "Bellway: Bilewater": g("UnlockedShadowStation"), "Bellway: Putrified Ducts": g("UnlockedAqueductStation"),
+ "Ventrica: Choral Chambers": g("UnlockedSongTube"), "Ventrica: Underworks": g("UnlockedUnderTube"),
+ "Ventrica: Grand Bellway": g("UnlockedCityBellwayTube"), "Ventrica: High Halls": g("UnlockedHangTube"),
+ "Ventrica: Songclave": g("UnlockedEnclaveTube"), "Ventrica: Memorium": g("UnlockedArboriumTube"),
+ "Ruined Tool": BAG.get("Broken SilkShot", 0) > 0, "Horn Fragment": "Beastfly Remains" in BAG, "Crown Fragment": "Skull King Fragment" in BAG,
+ "Craftmetal": BAG.get("Tool Metal", 0) > 0,
+}
+TOOL = {"Compass": "Compass", "Straight Pin": "Straight Pin", "Throwing Ring": "Shakra Ring", "Threefold Pin": "Tri Pin", "Longpin": "Harpoon",
+        "Sting Shard": "Sting Shard", "Curveclaw": "Curve Claws", "Cogwork Wheel": "Cogwork Saw", "Flea Brew": "Flea Brew", "Flintslate": "Flintstone",
+        "Tacks": "Tack", "Magma Bell": "Lava Charm", "Warding Bell": "Bell Bind", "Pollip Pouch": "Poison Pouch", "Fractured Mask": "Fractured Mask",
+        "Magnetite Brooch": "Rosary Magnet", "Weavelight": "White Ring", "Multibinder": "Multibind", "Injector Band": "Quickbind",
+        "Claw Mirror": "Dazzle Bind", "Progressive Claw Mirror": "Dazzle Bind", "Silkspeed Anklets": "Sprintmaster", "Weighted Belt": "Weighted Anklet",
+        "Ascendant's Grip": "Wallcling", "Longclaw": "Longneedle", "Shard Pendant": "Bone Necklace", "Dead Bug's Purse": "Dead Mans Purse",
+        "Thief's Mark": "Thief Charm", "Spider Strings": "Musician Charm", "Wreath of Purity": "Maggot Charm", "Scuttlebrace": "Scuttlebrace",
+        "Spool Extender": "Spool Extender", "Pimpillo": "Pimpilo", "Conchcutter": "Conch Drill", "Voltvessels": "Lightning Rod", "Cogfly": "Cogwork Flier",
+        "Needle Phial": "Extractor", "Plasmium Phial": "Lifeblood Syringe", "Volt Filament": "Zap Imbuement", "Snare Setter": "Silk Snare",
+        "Wispfire Lantern": "Wisp Lantern", "Memory Crystal": "Revenge Crystal", "Sawtooth Circlet": "Brolly Spike", "Delver's Drill": "Screw Attack",
+        "Barbed Bracelet": "Barbed Wire", "Pin Badge": "Pinstress Tool", "Snitch Pick": "Thief Claw", "Egg of Flealia": "Flea Charm",
+        "Quick Sling": "Quick Sling", "Magnetite Dice": "Magnetite Dice", "Rosary Cannon": "Rosary Cannon", "Reserve Bind": "Reserve Bind", "Druid's Eye": "Mosscreep Tool 1",
+        "Silkshot (Original)": "WebShot Weaver", "Silkshot (Forge Daughter)": "WebShot Forge", "Silkshot (Twelfth Architect)": "WebShot Architect",
+        "Bone Bottom Shop - Magnetite Brooch (Grindle in Act 3)": "Rosary Magnet", "Songclave Shop - Ascendant's Grip": "Wallcling",
+        "Songclave Shop - Spool Extender": "Spool Extender", "Songclave Shop - Spider Strings": "Musician Charm"}
+HAVE.update({n: a in TOOLS for n, a in TOOL.items()})
+HAVE.update({n: any(t.startswith("WebShot") for t in TOOLS) for n in TOOL if n.startswith("Silkshot")})       # one ruined tool, three ways to repair it
+HAVE["Druid's Eye"] |= "Mosscreep Tool 2" in TOOLS                                                             # replaced by its upgrade
+HAVE.update({f"Pinmaster Plinney: {n} Needle": P.get("nailUpgrades", 0) > i for i, n in enumerate(("Sharpened", "Shining", "Hivesteel", "Pale Steel"))})
+# Crest slots as Eva counts them (CountCrestUnlockPoints in the game's code): slots open from the start, and those opened since.
+LOCKED = {"Reaper": (7, (2, 3, 5)), "Wanderer": (7, (2, 3, 4)), "Warrior": (5, (3, 4)), "Witch": (6, (2, 3, 4)), "Toolmaster": (7, (3, 4, 5, 6)), "Spell": (5, (3, 4)),
+          "Hunter": (7, (4, 5, 6)), "Seafarer": (7, (2, 3, 4))}
+SLOTS = sum(n - sum(not (i < len(s) and s[i]["IsUnlocked"]) for i in shut) for c, (n, shut) in LOCKED.items()
+            if c in CRESTS and c + "_v2" not in CRESTS for s in [saved("ToolEquips")[c].get("Slots") or []])
+HAVE.update({"Sylphsong": g("HasBoundCrestUpgrader"), "Everbloom": BAG.get("White Flower", 0) > 0, "32 crest slots": SLOTS >= 32})
+RELIC = {"Weaver Effigy (Keelal, Shellwood)": "Weaver Totem Witch", "Weaver Effigy (Camora, Moss Grotto)": "Weaver Totem Bonetown_upper_room",
+         "Weaver Effigy (Atla, The Slab)": "Weaver Totem Slab_Bottom", "Psalm Cylinder (East Whispering Vaults)": "Psalm Cylinder Library Roof",
+         "Psalm Cylinder (Underworks)": "Psalm Cylinder Ward", "Psalm Cylinder (Vaultkeeper Cardinius)": "Psalm Cylinder Librarian",
+         "Psalm Cylinder (High Halls)": "Psalm Cylinder Hang", "Psalm Cylinder (Grindle)": "Psalm Cylinder Grindle", "Sacred Cylinder": "Librarian Melody Cylinder",
+         "Choral Commandment (Jubilana)": "Seal Chit City Merchant", "Choral Commandment (Western Whiteward)": "Seal Chit Ward Corpse",
+         "Choral Commandment (Moss Grotto)": "Seal Chit Aspid_01", "Choral Commandment (Eastern Whiteward)": "Seal Chit Silk Siphon",
+         "Rune Harp (High Halls)": "Weaver Record Conductor", "Rune Harp (Weavenest Cindril)": "Weaver Record Sprint_Challenge", "Rune Harp (Weavenest Atla)": "Weaver Record Weave_08",
+         "Bone Scroll (Wisp Thicket)": "Bone Record Wisp Top", "Bone Scroll (Underworks)": "Bone Record Understore_Map_Room",
+         "Bone Scroll (Far Fields)": "Bone Record Bone_East_14", "Bone Scroll (Greymoor)": "Bone Record Greymoor_flooded_corridor", "Arcane Egg": "Ancient Egg Abyss Middle"}
+HAVE.update({"Relic: " + n: a in RELICS for n, a in RELIC.items()})
+# Simple Keys: the save counts the ones held, not the doors they went into, so any key held opens any of the four doors.
+DOORS = [f"Simple Key ({d})" for d in ("Wormways", "Deep Docks", "Green Prince", "Rosary Bank")]
+for d in DOORS:
+    HAVE[d] = BAG.get("Simple Key", 0) > 0
+HAVE["Simple Key (Rosary Bank)"] |= done("Hang_06", "bank_door")
+HAVE["Simple Key (Deep Docks)"] |= done("Room_Forge", "dock_sealed_gate")
+HAVE["Simple Key (Wormways)"] |= done("Crawl_02", "aspid_sealed_gate_stone")
+HAVE["Simple Key (Green Prince)"] |= done("Dust_02", "Prince Cell Door")
+
+FLEAS = sum(1 for k, v in P.items() if k.startswith("SavedFlea_") and v)
+COUNT = {"fleas": FLEAS, "craftmetal": BAG.get("Tool Metal", 0), "progressive-silkheart": P.get("silkRegenMax", 0), "cogheart-pieces": BAG.get("Cog Heart Pieces", 0),
+         "bellshrines-activated": sum(HAVE[b] for b in HAVE if b.startswith("Bell: ")), "progressive-needle-upgrade": P.get("nailUpgrades", 0),
+         "threefold-melody-parts": sum(HAVE[m + " Melody"] for m in ("Vaultkeeper's", "Architect's", "Conductor's")),
+         "spool-fragment": 2 * (P.get("silkMax", 9) - 9) + P.get("silkSpoolParts", 0),
+         "pale-oil": max(P.get("nailUpgrades", 0) - 1, 0) + BAG.get("Pale_Oil", 0), "mossberry": 7 if "Mossberry Collection 1" in QUESTS else BAG.get("Mossberry", 0),
+         "pollip-heart": 6 if "Shell Flowers" in QUESTS else BAG.get("Shell Flower", 0), "pilgrim-shawls": 12 if "Pilgrim Rags" in QUESTS else BAG.get("Pilgrim Rag", 0)}
+ITEM = {"faydown-cloak": "Faydown Cloak", "drifters-cloak": "Drifter's Cloak", "needolin": "Needolin", "silk-soar": "Silk Soar", "silk-spear": "Silkspear",
+        "needle-phial": "Needle Phial", "cling-grip": "Cling Grip", "thread-storm": "Thread Storm", "rune-rage": "Rune Rage"}
+KIND = {"cling-grip-direction": "Cling Grip", "clawline": "Clawline", "dash-direction": "Swift Step", "sprint-direction": "Swift Step", "sharpdart": "Sharpdart",
+        "silk-soar": "Silk Soar", "silk-soar-cancel": "Silk Soar", "scuttlebrace": "Scuttlebrace", "shaman-scuttler": "Crest: Shaman", "flea-brew-jump": "Flea Brew",
+        "elegy-of-the-deep": "Elegy of the Deep", "silkspeed-anklets": "Silkspeed Anklets", "needle-strike-stall": "Needle Strike", "voltvessel-water-pogo": "Voltvessels"}
+MACRO = {"progressive-swift-step-first": "Swift Step", "progressive-swift-step-full": "Swift Step", "usable-magma-bell": "Magma Bell", "usable-curveclaw": "Curveclaw"}
+FREE = {"ledge-grab-direction", "attack", "enemy-presence", "rosary-price", "bellway-network", "marrow-bellway", "trails-end-maps"}
+TIER = {"none": 0, "intended": 0, "easy": 1, "medium": 2, "hard": 3, "cbt": 4}
+CRESTKIND = re.compile(r"(?:(hunter|reaper|wanderer|beast|witch|architect|shaman)-crest-|fast-needle-strike$|reserve-bind-stall$)")
+OWNED = {"event:mapper/owned/crown-fragment": HAVE["Crown Fragment"], "event:mapper/owned/bellhome-key": g("BelltownHouseUnlocked"),
+         "event:mapper/owned/broodmothers-eye": "Broodmother Remains" in BAG,
+         "event:mapper/visit-shellwood": g("visitedShellwood"), "event:mapper/visit-greymoor": g("visitedGreymoor"),
+         "event:mapper/visit-blasted-steps": any(s.startswith("Coral_19") for s in P["scenesVisited"]), "event:mapper/visit-sinners-road": g("visitedDustpens")}
+# Who hands over a missing item: the logic's check of the same name, apart from these.
+CHECKS = {}
+for n, node, r in G["checks"]: CHECKS.setdefault(n, []).append((node, r["dnf"], r["raw"]))
+UNKNOWN = set()
+
+
+def atom(a, tier):
+    """(tier needed or None if impossible, item or None). An item means: true only while the save has that item."""
+    p = a.split(":")
+    if p[0] == "received": return 0, a[9:]
+    if p[0] == "item": return 0, ITEM[p[1]]
+    if p[0] == "combat": return 0, None
+    if p[0] == "count": return (0 if COUNT.get(p[1], 0) >= int(p[2]) else None), None
+    if p[0] == "capability": return 0, None  # swim, bind, break silk: all native once the save has a needle and Silkspear
+    if p[0] == "state":
+        return (0 if p[1] in ("act-1", "bellshrinesanity-off", "steel-soul-off") or (p[1] == "act-3" and ACT >= 3) else None), None
+    if p[0] == "macro":
+        if p[1] in MACRO: return 0, MACRO[p[1]]
+        return (None if p[1] == "steel-soul-resting-sites" else 0), None
+    if p[0] == "mapper":
+        k = p[1]
+        if k == "act-2": return (0 if ACT >= 2 else None), None
+        if k in FREE: return 0, None
+        if k == "proficient-movement": return 1, None
+        if k == "elite-ball-knowledge": return None, None
+        need = next((TIER[x] for x in p[2:] if x in TIER), 0)
+        m = CRESTKIND.match(k)
+        if m: return need, "Crest: " + m[1].title() if m[1] else None
+        if k in ("tool-stall", "skill-stall", "smart-tool", "smart-skill"): return need, p[2]
+        if k in KIND: return need, KIND[k]
+        if k in ("enemy-type-pogo", "naked-pogo", "air-bind-stall", "heal-stall", "enemy-damage-boost", "damage-boost", "hazard-respawn",
+                 "drill-crystal-pogo", "rosary-cannon-pogo"): return need, None
+    UNKNOWN.add(a)
+    return None, None
+
+
+def compile_dnf(dnf, tier):
+    """[(frozenset(events), frozenset(items))] for the clauses possible at this tier."""
+    out = []
+    for clause in dnf or []:
+        ev, it = set(), set()
+        for a in clause:
+            if a.startswith("event:"):
+                if not OWNED.get(a): ev.add(a)
+                continue
+            t, item = atom(a, tier)
+            if t is None or t > tier: break
+            if item and not HAVE.get(item): it.add(item)
+        else:
+            out.append((frozenset(ev), frozenset(it)))
+    return out
+
+
+class World:
+    """The graph at one difficulty tier. reach(extra) = nodes and events reachable with the save plus `extra` items."""
+    def __init__(self, tier):
+        self.memo, self.edges = {}, {}
+        for a, b, r in G["edges"]: self.edges.setdefault(a, []).append((b, compile_dnf(r["dnf"], tier)))
+        self.events = {}
+        for i, label, kind, node, r in G["events"]: self.events.setdefault(node, []).append((i, compile_dnf(r["dnf"], tier)))
+        self.checks = {n: [(node, compile_dnf(d, tier)) for node, d, _ in v] for n, v in CHECKS.items()}
+
+    def reach(self, extra=frozenset(), collect=False, ban=frozenset()):
+        key = frozenset(extra), collect, frozenset(ban)
+        if key not in self.memo: self.memo[key] = self._reach(*key)
+        return self.memo[key]
+
+    def _reach(self, extra, collect, ban):
+        ok = lambda cl: next((c for c in cl if c[0] <= got and c[1] <= items), None)
+        items, got, came = set(extra), set(), {n: None for n in G["start"]}
+        keys = [c for n in self.checks if "Simple Key" in n and not taken(n) for c in self.checks[n]] if collect and "Simple Key" not in ban else []
+        waiting_items = [n for n in self.checks if n in NEEDED and not HAVE.get(n) and n not in ban] if collect else []
+        while True:
+            size = len(came), len(got), len(items)
+            for a in G["arrivals"]:
+                if ((a.get("act") != "Act: 3" or ACT >= 3) and ("event" not in a or a["event"] in got)): came.setdefault(a["node_id"], None)
+            q = deque(came)
+            while q:  # breadth first, so `came` gives a short path within each round
+                n = q.popleft()
+                for i, cl in self.events.get(n, ()):
+                    if i not in got and ok(cl): got.add(i)
+                for b, cl in self.edges.get(n, ()):
+                    if b not in came:
+                        c = ok(cl)
+                        if c: came[b] = (n, c); q.append(b)
+            for n in waiting_items:
+                if n not in items and any(node in came and ok(cl) for node, cl in self.checks[n]): items.add(n)
+            if any(node in came and ok(cl) for node, cl in keys): items.update(DOORS, ["Simple Key"])
+            if size == (len(came), len(got), len(items)): return came, got, items
+
+    def can(self, target, state):
+        came, got, items = state
+        return next((node for node, cl in target(self) if node in came and any(c[0] <= got and c[1] <= items for c in cl)), None)
+
+
+NEEDED = set()  # items some requirement asks for: only these can matter as "get first"
+for r in [e[2] for e in G["edges"]] + [e[4] for e in G["events"]] + [c[2] for c in G["checks"]]:
+    for cl in r["dnf"] or []:
+        for a in cl:
+            if a.split(":")[0] in ("received", "item", "mapper", "macro"):
+                i = atom(a, 9)[1]
+                if i: NEEDED.add(i)
+EVENT = {e[0]: (e[1], e[2], e[3]) for e in G["events"]}
+
+# --- what is already done -------------------------------------------------------------------------
+QUESTDONE = {"Savage Beastfly - Mask Shard": "Beastfly Hunt", "Balm for the Wounded - Spool Fragment": "Save Sherma",
+             "Great Taste of Pharloom - Pale Oil": "Great Gourmand", "Crawbug Clearing (Creige) - Crafting Kit": "Crow Feathers",
+             "Volatile Flintbeetles - Memory Locket": "Rock Rollers"}
+FLAGDONE = {"Bone Bottom Shop - Mask Shard (Grindle in Act 3)": "PurchasedBonebottomHeartPiece", "Songclave Shop - Mask Shard": "MerchantEnclaveShellFragment",
+            "Songclave Shop - Spool Fragment": "MerchantEnclaveSpoolPiece", "Frey (Bellhart) - Spool Fragment": "PurchasedBelltownSpoolSegment",
+            "Grindle (Blasted Steps) - Spool Fragment": "purchasedGrindleSpoolPiece", "Bell Beast - Silk Heart": "defeatedBellBeast",
+            "The Unravelled - Silk Heart": "wardBossDefeated", "Lace (Cradle) - Silk Heart": "defeatedLaceTower", "Forge Daughter - Crafting Kit": "PurchasedForgeToolKit", "Twelfth Architect - Crafting Kit": "PurchasedArchitectToolKit",
+            "Far Fields - Pilgrim's Rest Shop - Mort's Door Tools Pouch": "PurchasedPilgrimsRestToolPouch", "Grindle - Crafting Kit": "purchasedGrindleToolKit",
+            "Boss: Lace (Deep Docks)": "defeatedLace1"}
+
+
+def taken(n):
+    """True / False from the save, None when the save can't say."""
+    l = G["locations"].get(n, {})
+    if n in HAVE: return HAVE[n]
+    if n in QUESTDONE: return QUESTDONE[n] in QUESTS
+    if n in FLAGDONE: return g(FLAGDONE[n])
+    if "flag" in l: return g(l["flag"])
+    if "Flea" in n and "SavedFlea_" + l.get("scene", "") in P: return g("SavedFlea_" + l["scene"])
+    if l.get("id") in ("Heart Piece", "Heart Piece (1)", "Silk Spool"): return done(l["scene"], l["id"])
+    if "id" in l:  # the game records a pickup once its room has been loaded: False = seen there and not taken
+        return BOOLS.get((l["scene"].lower(), l["id"]), None if l["scene"] in P["scenesVisited"] else False)
+    return None
+
+
+# --- verdicts -------------------------------------------------------------------------------------
+WORLDS, STATE = {}, {}
+def state(tier, collect):
+    if tier not in WORLDS: WORLDS[tier] = World(tier)
+    if (tier, collect) not in STATE: STATE[tier, collect] = WORLDS[tier].reach(collect=collect)
+    return WORLDS[tier], STATE[tier, collect]
+
+
+def verdict(target):
+    """(text, node, state, world). target(world) -> [(node, clauses)]"""
+    for tier, collect in ((0, False), (1, False), (0, True), (1, True)):
+        w, st = state(tier, collect)
+        node = w.can(target, st)
+        if not node: continue
+        word = "REACHABLE" if tier == 0 else "TRICKY"
+        if collect:  # which of the obtainable items does it really depend on?
+            first = sorted(i for i in st[2] - set(DOORS) if not w.can(target, w.reach(collect=True, ban={i})))
+            word = f"AFTER {', '.join(first) or 'other pickups'}" + ("" if tier == 0 else " (TRICKY)")
+        return word, node, st, w
+    w = state(1, True)[0]
+    miss = [i for i in (*MISSING, "32 crest slots") if w.can(target, w.reach(extra={i}, collect=True))]
+    return "BLOCKED" + (f": needs {' or '.join(miss)}" if miss else ": needs a later act, a quest step, or rooms the logic doesn't map"), None, None, w
+
+
+MISSING = [i for i in ("Silk Soar", "Cling Grip", "Faydown Cloak", "Clawline", "Swift Step", "Drifter's Cloak", "Needolin", "Needle Strike",
+                       "Architect's Melody", "Conductor's Melody", "White Key", "Surgeon's Key", "Simple Key (Wormways)", "Simple Key (Deep Docks)",
+                       "Simple Key (Green Prince)", "Simple Key (Rosary Bank)", "Elegy of the Deep") if not HAVE.get(i)]
+
+
+BOSSROOM = {}  # room -> is its boss beaten? (the graph and the location list name bosses differently, the room is shared)
+for n, c in CHECKS.items():
+    if n.startswith("Boss: "): BOSSROOM.setdefault(c[0][0].split("#")[0], []).append((n, taken(n)))
+
+
+def walk(node, st, w, start=None):
+    """[(node, clause used to get there or None)] from `start` nodes (default: the last bench; the game's start if the logic has no room for it)."""
+    _, got, items = st
+    ok = lambda cl: next((c for c in cl if c[0] <= got and c[1] <= items), None)
+    if start is None:
+        here = {c[0].split("#")[0] for n, v in CHECKS.items() if G["locations"].get(n, {}).get("scene") == P["respawnScene"] for c in v}
+        start = [n for n in st[0] if n.split("#")[0] in here]
+    came = {n: None for n in start}
+    q = deque(came)
+    while q and node not in came:
+        n = q.popleft()
+        for b, cl in w.edges.get(n, ()):
+            c = b not in came and ok(cl)
+            if c: came[b] = (n, c); q.append(b)
+    if node not in came: came = st[0]
+    out, n = [], node
+    while n:
+        step = came[n]
+        out.append((n, step and step[1]))
+        n = step and step[0]
+    return out[::-1]
+
+
+def fights_for(events):
+    """Fights left among these events: [(name, room id or None)]."""
+    out = set()
+    for e in events:
+        if e in EVENT and EVENT[e][1] in ("boss", "miniboss", "gauntlet", "enemy"):
+            room = EVENT[e][2].split("#")[0]
+            bosses = BOSSROOM.get(room, [])
+            if not bosses: out.add((EVENT[e][0] + " (may be done already)", room))
+            out |= {(n, room) for n, beaten in bosses if not beaten}
+    return sorted(out)
+
+
+def path(node, st, events, w):
+    """Room names from the last bench, and the fights left on the way."""
+    steps, rooms, ev = walk(node, st, w), [], set(events)
+    for n, clause in steps:
+        if clause: ev |= clause[0]
+        r = n.split("#")[0]
+        if not rooms or rooms[-1] != r: rooms.append(r)
+    return [G["rooms"][r] for r in rooms], [n for n, _ in fights_for(ev)]
+
+
+def targets(q):
+    rx = re.compile(re.escape(q).replace("_", "[ _]"), re.I)
+    for n in sorted(CHECKS):
+        if rx.search(n) or rx.search(G["locations"].get(n, {}).get("scene", "")) or any(rx.search(G["rooms"][x[0].split("#")[0]]) for x in CHECKS[n]):
+            yield n, (lambda w, n=n: w.checks[n]), CHECKS[n][0][2]
+
+
+def show(q):
+    hits = list(targets(q))
+    for n, t, raw in hits:
+        v, node, st, w = verdict(t)
+        l, tk = G["locations"].get(n, {}), taken(n)
+        print(f"{n}  [{l.get('scene', G['rooms'][CHECKS[n][0][0].split('#')[0]])}]  " +
+              ("ALREADY TAKEN" if tk else v + ("" if tk is False else "  (save can't say if taken)")))
+        if raw: print(f"    there: {raw}")
+        if node and not tk:
+            ev = next((c[0] for nd, cl in t(w) if nd == node for c in cl if c[0] <= st[1] and c[1] <= st[2]), ())
+            rooms, fights = path(node, st, ev, w)
+            print("    path: " + " > ".join(rooms))
+            if fights: print("    fights: " + ", ".join(fights))
+    if not hits: print(f"nothing matches {q!r}")
+
+
+UPGRADE = re.compile(r"Mask Shard|Spool Fragment|Silk Heart|Pale Oil|Memory Locket|Crafting Kit|Tools? Pouch|Melody$|^Crest: ")
+def summary():
+    print(f"Act {ACT}, {P['completionPercentage']:.0f}%, {P['maxHealth']} masks + {P['heartPieces']}/4 shards, silk {P['silkMax']} + {P['silkSpoolParts']}/2, "
+          f"{P['silkRegenMax']}/3 Silk Hearts, needle +{P['nailUpgrades']}, last bench {P['respawnScene']}")
+    print("Missing abilities:", ", ".join(MISSING) or "none")
+    rows = {}
+    for n in CHECKS:
+        tk = taken(n)
+        if UPGRADE.search(n) and not tk:
+            v = verdict(lambda w, n=n: w.checks[n])[0]
+            rows.setdefault(v, []).append(n + ("" if tk is False else " (?)"))
+    for v in sorted(rows, key=lambda v: (["REACH", "TRICK", "AFTER", "BLOCK"].index(v[:5]), v)): print(f"\n{v}\n   " + "\n   ".join(sorted(rows[v])))
+    print("\n(?) = the save can't say whether it is taken")
+
+
+def selftest():
+    got = [n for n in CHECKS if taken(n)]
+    for tier in (0, 1):
+        w, st = state(tier, False)
+        bad = [n for n in got if not w.can(lambda w, n=n: w.checks[n], st)]
+        print(f"tier {tier}: {len(got) - len(bad)}/{len(got)} taken locations reachable; not: {bad}")
+    print("unhandled requirement terms:", sorted(UNKNOWN) or "none")
+    # the checker must also be able to say no: without wall jump and dash, most of it has to go dark
+    HAVE.update({"Cling Grip": False, "Swift Step": False, "Faydown Cloak": False})
+    w = World(0); st = w.reach()
+    print(f"same without Cling Grip, Swift Step, Faydown Cloak: {sum(bool(w.can(lambda w, n=n: w.checks[n], st)) for n in got)}/{len(got)}")
+
+
+if __name__ == "__main__":
+    a = sys.argv[1:]
+    selftest() if a == ["--selftest"] else [show(q) for q in a] if a else summary()

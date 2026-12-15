@@ -1,0 +1,60 @@
+# `silksong-map [--publish] [--show] [location]`: draws the Silksong route map
+# from the newest save. The game's art and room outlines come from pinned
+# upstreams at build time, so this repo never holds them.
+{
+  lib,
+  runCommand,
+  fetchFromGitHub,
+  writeShellApplication,
+  bash,
+  coreutils,
+  gnused,
+  jq,
+  libnotify,
+  openssl,
+  procps,
+  python3,
+  systemd,
+}: let
+  src = lib.fileset.toSource {
+    root = ./.;
+    fileset = lib.fileset.unions [./ss-save.sh ./logic/ss_graph.json.gz ./ss-check.py ./ss-map.sh ./ss-map];
+  };
+
+  pharloom = fetchFromGitHub {
+    owner = "betorzdev";
+    repo = "pharloom-calculator";
+    rev = "aad18023b2032249d4b61d228c71371fcb1f3eb3";
+    sparseCheckout = ["assets/map" "js" "kb/data/game"];
+    hash = "sha256-gVaapn/iGKEH+AKGfKe2qHbGG6VT2UfSPw86gRWHtDo=";
+  };
+
+  # Keep at the commit logic/ss_graph.json.gz was built from (ss-build-logic.py).
+  randomizer = fetchFromGitHub {
+    owner = "Batatvideogames";
+    repo = "silksong-archipelago-randomizer";
+    rev = "d6881555db871340e2f94659fc135ab4e9c354c0";
+    sparseCheckout = ["APWorld/silksong" "src/SilksongRandomizer/Assets/MapPins"];
+    hash = "sha256-bm1i5E++w+nJrjRgMRl12hPN9XgRXIINLWk04OEg3lM=";
+  };
+
+  data = runCommand "silksong-map-data" {nativeBuildInputs = [python3];} ''
+    mkdir -p $out/art $out/js
+    cp ${pharloom}/assets/map/pieces-hd.webp $out/art/
+    cp -r ${randomizer}/src/SilksongRandomizer/Assets/MapPins $out/art/pins
+    cp ${pharloom}/js/{map,graph,rooms}.js $out/js/
+    python3 -I ${./ss-map/ss-map-build.py} ${randomizer}/APWorld/silksong/tracker \
+      ${randomizer}/APWorld/silksong/room_graph_data.json ${pharloom} $out/geo.json.gz
+  '';
+in
+  writeShellApplication {
+    name = "silksong-map";
+    runtimeInputs = [bash coreutils gnused jq libnotify openssl procps python3 systemd];
+    runtimeEnv.SSMAP_DATA = data;
+    text = ''exec bash ${src}/ss-map.sh "$@"'';
+    passthru = {inherit data;};
+    meta = {
+      mainProgram = "silksong-map";
+      license = lib.licenses.mit;
+    };
+  }

@@ -1,0 +1,61 @@
+# silksong-map
+
+An interactive map of Pharloom drawn from your Hollow Knight: Silksong save. It pins everything the game's 100% counts
+that you're still missing, says whether you can get each one now, and draws a numbered route from your last bench.
+
+The output is one self-contained HTML file: no server, nothing fetched when you open it.
+
+## Run it
+
+Needs Nix with flakes, and the native Linux build of the game (saves under `~/.config/unity3d/Team Cherry/`).
+
+```bash
+nix run github:NoahIles/silksong-map -- --show                    # draw the newest save and open it
+nix run github:NoahIles/silksong-map -- --show "Silk Heart"       # open on one location
+```
+
+From a checkout, `./ss-map.sh` does the same (it builds the map data with `nix build .#data`; it needs `python3`,
+`openssl` and `jq` on PATH).
+
+| Variable | Default | Effect |
+|---|---|---|
+| `SSMAP_SAVE` | newest `userN.dat` | Save file to read (e.g. a Windows or Proton save) |
+| `SSMAP_OUT` | `~/.cache/silksong-map.html` | Where the page is written |
+| `SSMAP_PUBLISH` | unset | With `--publish`: a shell command that reads the page on stdin, e.g. `ssh host 'cat > /srv/www/index.html'` |
+| `SSMAP_URL` | the file | Link printed after `--publish` |
+| `SSMAP_BROWSER` | `xdg-open` | Browser for `--show` |
+| `SSMAP_CLAUDE_CWD` | unset | Shows an "Improve this map" button that opens a Claude Code session in this checkout with your note and what's on screen |
+
+## How it works
+
+| File | Responsibility |
+|---|---|
+| `package.nix` | Fetches the two upstreams at pinned commits, builds the map data, wraps `ss-map.sh` |
+| `ss-map/ss-map-build.py` | Build time: places every room, door and location of the logic on the game's map, marked `exact`, `door` or `room` |
+| `logic/ss_graph.json.gz` | The room logic: rooms, connections, events, items and what each needs |
+| `ss-build-logic.py` | Rebuilds that graph from the randomizer and the installed game's files (usage in its docstring) |
+| `ss-save.sh` | Decrypts a save to JSON, read only |
+| `ss-check.py` | Checks the logic against the save: REACHABLE, TRICKY (needs precise movement), AFTER x (get x first), BLOCKED. Also a CLI: `./ss-save.sh \| ./ss-check.py Whiteward` |
+| `ss-map/ss-map.py` | Builds the route for each missing item and writes the page |
+| `ss-map/page.*` | The page itself, on Leaflet |
+| `ss-map.sh` | Runs it all: decrypt, draw, publish, open |
+| `ss-assets.py` | Research tool: looks up names, text and scenes in the game's files |
+
+Fights are assumed winnable and shop prices affordable. A step drawn as a guess has no exact position.
+
+## Checking a change
+
+```bash
+./ss-save.sh | ./ss-check.py --selftest                                         # everything the save holds must be reachable
+./ss-save.sh | SSMAP_DATA=$(nix build --no-link --print-out-paths .#data) python3 -I ss-map/ss-map.py --selftest
+python3 ss-map/ui-check.py <chromium> <page.html> <screenshot dir>              # playwright; see its docstring
+```
+
+## Credits
+
+- Room logic and location data: [silksong-archipelago-randomizer](https://github.com/Batatvideogames/silksong-archipelago-randomizer) (MIT)
+- Map art, room boxes and doors: [pharloom-calculator](https://github.com/betorzdev/pharloom-calculator) (MIT)
+- [Leaflet](https://leafletjs.com) (BSD-2-Clause), [Cinzel](https://github.com/NDISCOVER/Cinzel) (OFL)
+
+The game's art is fetched from those projects at build time and is never part of this repo. Hollow Knight: Silksong is
+by Team Cherry; this project isn't affiliated with them.

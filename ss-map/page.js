@@ -1,0 +1,310 @@
+(() => {
+  'use strict';
+  const M = SS.map, R = SS.rooms, $ = (q) => document.querySelector(q);
+  const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+  const VERDICT = { reach: ['Reachable', 'You can get this now.'], tricky: ['Tricky', 'Needs precise movement or an easy skip.'], after: ['After another pickup', ''],
+    blocked: ['Blocked', ''], taken: ['Taken', ''] };
+  const phone = matchMedia('(max-width: 760px)');
+  const pt = (x, y) => L.latLng(-y, x);
+
+  /* ── The map: the game's own pieces, drawn tile by tile from the atlas ── */
+  const map = L.map('map', { crs: L.CRS.Simple, zoomSnap: 0.1, zoomDelta: 0.5, wheelPxPerZoomLevel: 110, minZoom: -3, maxZoom: 4, attributionControl: false, zoomControl: false });
+  const view = R.mapView({ ...D.game, mapVars: D.game.pd }, { all: true });
+  // Sea of Sorrow's islands: the game never shows two at once, so their place beside Pharloom is the data set's. Only once the save has been there.
+  view.pieces = view.pieces.filter((p) => !p.faint || !M.ZONES[p.e.a].name);
+  const sheet = new Image();
+  const Pieces = L.GridLayer.extend({
+    createTile(c, done) {
+      const size = this.getTileSize().x, dpr = Math.min(2, devicePixelRatio || 1), s = 2 ** c.z, t = document.createElement('canvas');
+      t.width = t.height = size * dpr;
+      sheet.decode().then(() => {
+        const put = (ctx, list) => {
+          for (const p of list) {
+            const [x, y, w, h, sx, sy] = M.CELLS[p.cell], X = x * s - c.x * size, Y = y * s - c.y * size;
+            if (X < size && Y < size && X + w * s > 0 && Y + h * s > 0) ctx.drawImage(sheet, sx * 2, sy * 2, w * 2, h * 2, X * dpr, Y * dpr, w * s * dpr, h * s * dpr);
+          }
+        };
+        const ctx = t.getContext('2d'); ctx.imageSmoothingQuality = 'high';
+        this.options.paint(ctx, put, () => { const o = document.createElement('canvas'); o.width = o.height = size * dpr; const k = o.getContext('2d'); k.imageSmoothingQuality = 'high'; return k; });
+        done(null, t);
+      });
+      return t;
+    },
+  });
+  const opts = { tileSize: 512, minZoom: -3, maxZoom: 4, noWrap: true, keepBuffer: 1, updateWhenZooming: false };
+  let showAll = true, routeRooms = new Set();
+  for (const [p, z] of [['baseroom', 200], ['routeroom', 210], ['area', 450], ['line', 460]]) map.createPane(p).style.zIndex = z;
+  map.getPane('area').style.pointerEvents = 'none';
+  const base = new Pieces({ ...opts, pane: 'baseroom', paint(ctx, put, spare) {
+    if (showAll) { const o = spare(); put(o, view.pieces.filter((p) => p.faint)); ctx.globalAlpha = 0.34; ctx.drawImage(o.canvas, 0, 0); ctx.globalAlpha = 1; }   // faded as one, so overlaps aren't twice as strong
+    put(ctx, view.pieces.filter((p) => !p.faint));
+  } }).addTo(map);
+  const lit = new Pieces({ ...opts, pane: 'routeroom', paint(ctx, put) {
+    put(ctx, view.pieces.filter((p) => routeRooms.has(R.roomPiece(p.e.s).toLowerCase())));
+    ctx.globalCompositeOperation = 'source-atop'; ctx.fillStyle = 'rgba(255, 236, 214, .2)'; ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+  } });
+  sheet.src = D.sheet;
+
+  const names = Object.entries(D.labels).map(([name, [x, y]]) => { const e = el('div', 'area', name); L.marker(pt(x, y), { pane: 'area', interactive: false, icon: L.divIcon({ className: '', html: e, iconSize: [0, 0] }) }).addTo(map); return { e, x, y }; });
+  function placeNames() {   // moved up or down off the pins and each other; left out where nothing is free
+    const taken = [...document.querySelectorAll('.pin, .here')].map((e) => e.getBoundingClientRect());
+    for (const n of names) { n.e.style.visibility = ''; n.e.style.marginTop = 0; }
+    for (const n of names) {
+      const r = n.e.getBoundingClientRect();
+      const dy = [0, -14, 14, -28, 28, -42, 42].find((d) => Math.abs(d) <= 86 * 2 ** map.getZoom() && !taken.some((t) => r.left < t.right + 4 && r.right > t.left - 4 && r.top + d < t.bottom && r.bottom + d > t.top));
+      if (dy === undefined) { n.e.style.visibility = 'hidden'; continue; }
+      n.e.style.marginTop = dy + 'px'; taken.push({ left: r.left, right: r.right, top: r.top + dy, bottom: r.bottom + dy });
+    }
+  }
+  const spots = L.layerGroup(D.pins.map(([k, x, y]) => L.marker(pt(x, y), { zIndexOffset: -500, icon: L.divIcon({ className: 'spot', iconSize: [22, 22], html: `<img alt="" src="${D.icons[k]}">` }) }).bindTooltip({ bench: 'Bench', bellway: 'Bellway', ventrica: 'Ventrica' }[k])));
+  const bench = D.save.bench;
+  if (bench.at) L.marker(pt(bench.at[0], bench.at[1]), { pane: 'line', interactive: false, icon: L.divIcon({ className: '', iconSize: [0, 0], html: `<div class="here">${phone.matches ? 'Bench' : 'Your last bench'}</div>` }) }).addTo(map);
+
+  /* ── Pins ── */
+  const on = { v: new Set(['reach', 'tricky', 'after', 'blocked']), k: new Set(D.kinds.filter((k) => k[2]).map((k) => k[0])) };
+  const iconOf = (i) => D.icons[i.n] || D.icons[D.kinds.find((k) => k[0] === i.k)[1]];
+  const PLACE = { room: 'Only the room is known, so the pin is in its middle.', off: 'The game has it outside the shape the map draws for its room, so this spot is approximate.', door: 'It is inside a room the map doesn\'t draw, so the pin is at that room\'s door.' };
+  const pins = L.layerGroup().addTo(map);
+  let query = '', picked = null;
+  const hit = (i) => [i.n, i.k, i.area, i.scene, i.req].join(' ').toLowerCase().includes(query);
+  const shown = () => D.items.filter((i) => i === picked || (on.v.has(i.c) && (query ? hit(i) : on.k.has(i.k))));
+  let size = 36;
+  function drawPins() {
+    pins.clearLayers();
+    size = Math.round(Math.max(18, Math.min(phone.matches ? 30 : 36, 36 + 9 * (map.getZoom() + .6))));   // smaller as the map gets smaller
+    const groups = [], gap = size + 2;
+    for (const i of shown()) {
+      if (!i.at) continue;
+      const g = groups.find((o) => Math.hypot(o[0].at[0] - i.at[0], o[0].at[1] - i.at[1]) < 5);
+      if (g) g.push(i); else groups.push([i]);
+    }
+    for (const g of groups) g.forEach((i, n) => {
+      const d = el('div', `pin c-${i.c}${i.at[2] === 'exact' ? '' : ' approx'}${i === picked ? ' on' : ''}`);
+      d.style.setProperty('--s', size + 'px');
+      d.innerHTML = `<img alt="" src="${iconOf(i)}"><i class="g"></i>`;
+      const tip = el('div'); tip.append(el('b', '', i.n), el('span', '', i.v));
+      L.marker(pt(i.at[0], i.at[1]), { riseOnHover: true, zIndexOffset: i === picked ? 900 : i.c === 'blocked' ? -100 : 0, keyboard: false,
+        icon: L.divIcon({ className: '', html: d, iconSize: [size, size], iconAnchor: [size / 2 - (n - (g.length - 1) / 2) * gap, size / 2] }) })
+        .bindTooltip(tip, { direction: 'top', offset: [(n - (g.length - 1) / 2) * gap, -18] }).on('click', () => pick(i)).addTo(pins);
+    });
+    placeNames();
+  }
+
+  /* ── The route. A room's inside: the shortest way through its shape on the map, kept off the walls.
+        It says which rooms and doors, not the jumps, so it is always dashed. ── */
+  const masks = {};
+  function maskOf(scene) {
+    const m = D.masks[(scene || '').toLowerCase()];
+    if (!m) return null;
+    if (masks[scene]) return masks[scene];
+    const [x, y, w, h, b] = m, raw = atob(b), row = (w + 7) >> 3, n = w * h, far = new Int16Array(n).fill(-1), q = [];
+    const open = (i, j) => i >= 0 && j >= 0 && i < w && j < h && (raw.charCodeAt(j * row + (i >> 3)) >> (7 - (i & 7))) & 1;
+    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) if (!open(i, j)) { far[j * w + i] = 0; } else if (!open(i - 1, j) || !open(i + 1, j) || !open(i, j - 1) || !open(i, j + 1)) { far[j * w + i] = 1; q.push(j * w + i); }
+    for (let k = 0; k < q.length; k++) { const c = q[k], i = c % w, j = (c - i) / w; for (const [a, d] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const t = (j + d) * w + i + a; if (open(i + a, j + d) && far[t] < 0) { far[t] = far[c] + 1; q.push(t); } } }
+    return (masks[scene] = { x, y, w, h, far });
+  }
+  function inside(scene, a, b) {   // → points, or null when the shape doesn't join them
+    const m = maskOf(scene);
+    if (!m) return null;
+    const { w, h, far } = m;
+    const snap = (p) => { let best = -1, bd = 12 * 12; for (let k = 0; k < far.length; k++) if (far[k] > 0) { const dx = m.x + (k % w) + .5 - p[0], dy = m.y + Math.floor(k / w) + .5 - p[1], d = dx * dx + dy * dy; if (d < bd) { bd = d; best = k; } } return best; };
+    const s = snap(a), e = snap(b);
+    if (s < 0 || e < 0) return null;
+    const cost = new Float64Array(w * h).fill(Infinity), prev = new Int32Array(w * h).fill(-1), buckets = [[s]];
+    cost[s] = 0;
+    for (let lvl = 0; lvl < buckets.length; lvl++) for (const c of buckets[lvl] || []) {   // Dijkstra in tenths
+      if (Math.round(cost[c] * 10) !== lvl) continue;
+      if (c === e) { lvl = buckets.length; break; }
+      const i = c % w, j = (c - i) / w;
+      for (let dj = -1; dj < 2; dj++) for (let di = -1; di < 2; di++) {
+        const x = i + di, y = j + dj, t = y * w + x;
+        if ((!di && !dj) || x < 0 || y < 0 || x >= w || y >= h || far[t] <= 0) continue;
+        const v = Math.round((cost[c] + Math.hypot(di, dj) * (1 + 6 / (far[t] * far[t]))) * 10) / 10;
+        if (v < cost[t]) { cost[t] = v; prev[t] = c; const k = Math.round(v * 10); (buckets[k] = buckets[k] || []).push(t); }
+      }
+    }
+    if (cost[e] === Infinity) return null;
+    let p = []; for (let c = e; c >= 0; c = prev[c]) p.unshift([m.x + (c % w) + .5, m.y + Math.floor(c / w) + .5]);
+    p = [a, ...p.filter((_, k) => k % 3 === 1), b];
+    for (let r = 0; r < 2; r++) p = p.flatMap((q, k) => k === 0 || k === p.length - 1 ? [q] : [[(p[k - 1][0] + 3 * q[0]) / 4, (p[k - 1][1] + 3 * q[1]) / 4], [(3 * q[0] + p[k + 1][0]) / 4, (3 * q[1] + p[k + 1][1]) / 4]]);
+    return p;
+  }
+  const route = L.layerGroup().addTo(map);
+  let badges = [], bounds = null;
+  const line = (pts, o) => L.polyline(pts.map((p) => pt(p[0], p[1])), { pane: 'line', interactive: false, lineCap: 'round', lineJoin: 'round', ...o }).addTo(route);
+  function drawRoute(it) {
+    route.clearLayers(); badges = []; bounds = null; routeRooms = new Set(); map.removeLayer(lit);
+    document.body.classList.toggle('routing', !!(it && it.route && it.route.legs.length));
+    if (!it || !it.route || !it.route.legs.length) return;
+    const css = getComputedStyle(document.documentElement), legs = it.route.legs;
+    let here = bench.at, n = 0; const all = here ? [here] : [];
+    const near = (a, b) => a && b && Math.hypot(a[0] - b[0], a[1] - b[1]) < 14;
+    legs.forEach((leg, li) => {
+      const colour = css.getPropertyValue(li === legs.length - 1 ? '--route' : '--first');
+      if (!leg.ok) here = null;
+      for (const s of leg.steps) {
+        s.n = ++n; s.colour = colour;
+        if (s.t === 'go' && near(s.at, s.to)) { const how = s.at[2] === 'exact' && s.to[2] === 'exact' ? 'exact' : 'room'; s.at = s.to = [(s.at[0] + s.to[0]) / 2, (s.at[1] + s.to[1]) / 2, how]; }   // the two sides of one door, a few pixels apart on the map
+        if (s.scene) routeRooms.add(s.scene.toLowerCase());
+        if (s.at && !(s.t === 'fight' && s.elsewhere)) {
+          if (here && Math.hypot(here[0] - s.at[0], here[1] - s.at[1]) > 1.5) {
+            const shift = li * .8, raw = inside(s.scene, here, s.at), p = raw && raw.map((q) => [q[0] + shift, q[1] + shift]);   // beside an earlier leg, not over it
+            if (p) { line(p, { color: '#000', weight: 8, opacity: .75 }); line(p, { color: colour, weight: 4, dashArray: '8 8', className: 'guide' }); }
+            else line([here, s.at], { color: '#d8d8d8', weight: 2.5, dashArray: '2 9' });   // no shape to follow: a thin grey guess
+          }
+          here = s.at; all.push(s.at);
+        } else if (!s.at) here = null;
+        if (s.t === 'ride' && s.at && s.to) {
+          const [a, b] = [s.at, s.to], mx = (a[0] + b[0]) / 2, my = Math.min(a[1], b[1]) - Math.abs(a[0] - b[0]) * .12 - 12, arc = [];
+          for (let t = 0; t <= 1.001; t += .04) arc.push([(1 - t) ** 2 * a[0] + 2 * t * (1 - t) * mx + t * t * b[0], (1 - t) ** 2 * a[1] + 2 * t * (1 - t) * my + t * t * b[1]]);
+          line(arc, { color: '#000', weight: 6, opacity: .6 }); line(arc, { color: css.getPropertyValue('--ride'), weight: 3, dashArray: '2 9' });
+        }
+        if (s.t === 'go' || s.t === 'ride') { if (s.t === 'go' && s.at && s.to && s.at !== s.to) line([s.at, s.to], { color: '#d8d8d8', weight: 2.5, dashArray: '2 9' }); here = s.to || null; if (here) all.push(here); }
+        const spot = s.at || (D.boxes[s.scene] && [D.boxes[s.scene][0] + D.boxes[s.scene][2] / 2, D.boxes[s.scene][1] + D.boxes[s.scene][3] / 2, 'room']);
+        if (spot) badges.push({ s, spot, goal: li === legs.length - 1 && s === leg.steps[leg.steps.length - 1] });
+      }
+    });
+    lit.addTo(map);
+    bounds = L.latLngBounds(all.map((p) => pt(p[0], p[1])));
+    placeBadges();
+  }
+  function badge(s, goal, label = s.n) {
+    const b = el('div', `step${s.t === 'fight' ? ' fight' : ''}${goal ? ' goal' : ''}${s.at && s.at[2] === 'exact' ? '' : ' guess'}`, label);
+    b.style.setProperty('--l', s.colour); return b;
+  }
+  const ranges = (ns) => ns.reduce((r, n) => { const l = r[r.length - 1]; if (l && n === l[1] + 1) l[1] = n; else r.push([n, n]); return r; }, []).map(([a, b]) => a === b ? a : b === a + 1 ? `${a}, ${b}` : `${a}\u2013${b}`).join(', ');
+  const marks = L.layerGroup().addTo(map);
+  function placeBadges() {   // steps too close to tell apart share one badge, at a true place: never moved aside
+    marks.clearLayers();
+    const groups = [], gap = phone.matches ? 24 : 30;
+    for (const b of [...badges].reverse()) {
+      const p = map.latLngToLayerPoint(pt(b.spot[0], b.spot[1])), g = groups.find((q) => Math.abs(q.p.x - p.x) < gap + (q.list.length - 1) * 9 && Math.abs(q.p.y - p.y) < gap - 4);
+      if (g) g.list.unshift(b); else groups.push({ p, list: [b] });
+    }
+    for (const { list } of groups) {
+      const b = list[list.length - 1], e = badge(list.length > 1 && b.s.t === 'fight' ? { ...b.s, t: '' } : b.s, b.goal, ranges(list.map((q) => q.s.n))), tip = el('div');
+      if (list.some((q) => !q.s.at || q.s.at[2] !== 'exact')) e.classList.add('guess');   // one uncertain step makes the shared badge uncertain
+      for (const q of list) { q.e = e; tip.append(el('div', '', `${q.s.n}. ${q.s.text}`)); }
+      L.marker(pt(b.spot[0], b.spot[1]), { zIndexOffset: 2000 + b.s.n, icon: L.divIcon({ className: '', html: e, iconSize: [0, 0] }) }).bindTooltip(tip, { direction: 'top', offset: [0, -16] }).addTo(marks);
+    }
+  }
+  map.on('zoomend', () => { placeBadges(); drawPins(); });
+  function fit(b, max = 2.6) {
+    const left = phone.matches ? 30 : 440, right = phone.matches ? 30 : innerWidth > 1250 && picked ? 440 : 40;
+    map.fitBounds(b, { paddingTopLeft: [left, picked ? 70 : 24], paddingBottomRight: [right, phone.matches ? map.getSize().y * .46 + 30 : picked ? 90 : 24], maxZoom: max, animate: false });
+  }
+
+  /* ── Feedback: hands the note and what's on screen to a Claude session, which the player still has to send.
+     Only when the page was drawn with SSMAP_CLAUDE_CWD, the checkout a desktop session opens in. ── */
+  const fix = $('#fix'), say = $('#say'), DRAFT = 'ssmap-draft';
+  fix.hidden = !D.ask.cwd;
+  const prompt = () => {
+    const i = picked, c = map.getCenter();
+    return [`Improve the Silksong map${D.ask.url ? ` (${D.ask.url})` : ''}: ${say.value.trim()}`, '',
+      `Source: the silksong-map repo in ${D.ask.cwd}; its README says how to check a change.`, '',
+      `On screen: map from ${document.lastModified}, Act ${D.save.act}, last bench ${bench.name} (${bench.scene}), centre ${Math.round(c.lng)},${Math.round(-c.lat)} zoom ${map.getZoom().toFixed(1)}, window ${innerWidth}x${innerHeight}.`,
+      ...(i ? [`Selected: ${i.n} (${i.scene}), ${i.v}`] : []),
+      ...(i && i.route ? [`Route shown: ${i.route.legs.map((l) => l.steps.map((s) => `${s.n}. ${s.text}`).join('; ')).join(' | ').slice(0, 1500)}`] : [])].join('\n');
+  };
+  say.value = sessionStorage.getItem(DRAFT) || ''; fix.open = !!say.value;
+  say.oninput = () => sessionStorage.setItem(DRAFT, say.value);
+  // The desktop opens a terminal in the repo; anywhere else, the Claude app or site, where the player picks the computer.
+  $('#ask').onclick = (e) => {
+    const q = encodeURIComponent(prompt()), here = /X11; Linux x86_64/.test(navigator.userAgent);
+    e.currentTarget.target = here ? '' : '_blank';
+    e.currentTarget.href = here ? `claude-cli://open?cwd=${encodeURIComponent(D.ask.cwd)}&q=${q}` : `https://claude.ai/code/new?q=${q}`;
+    sessionStorage.removeItem(DRAFT);
+  };
+  $('#copy').onclick = async (e) => {
+    const b = e.currentTarget; b.textContent = await navigator.clipboard.writeText(prompt()).then(() => 'Copied', () => 'Copying failed');
+    setTimeout(() => { b.textContent = 'Copy the prompt'; }, 2000);
+  };
+
+  /* ── Panels ── */
+  function pick(i, move = true) {
+    picked = i; location.replace('#' + (i ? encodeURIComponent(i.n) : ''));
+    if (!i) marks.clearLayers();
+    drawRoute(i); drawPins(); rows(); detail();
+    if (i && move) { if (bounds) fit(bounds.pad(.06)); else if (i.at) fit(L.latLngBounds([pt(i.at[0], i.at[1])]), 1.5); }
+  }
+  function detail() {
+    const box = $('#detail'), i = picked; $('#rows').before(fix); box.hidden = !i; box.replaceChildren();
+    if (!i) return;
+    const back = el('button', 'back', 'Close'); back.onclick = () => pick(null);
+    const v = el('div', `verdict c-${i.c}`); v.append(el('i', 'g'), el('span', '', i.c === 'reach' || i.c === 'tricky' ? VERDICT[i.c][0] : i.v[0] + i.v.slice(1).replace(/^(FTER|LOCKED)/, (m) => m.toLowerCase())));
+    box.append(back, el('h2', '', i.n), v);
+    if (VERDICT[i.c][1]) box.append(el('p', 'note', VERDICT[i.c][1]));
+    if (!i.sure) box.append(el('p', 'note warn', 'The save can\'t say whether you already have this.'));
+    if (!i.at) box.append(el('p', 'note warn', 'Its place is unknown, so it has no pin.')); else if (PLACE[i.at[2]]) box.append(el('p', 'note warn', PLACE[i.at[2]]));
+    if (i.req && !/^(nothing|none)\.?$/i.test(i.req)) box.append(el('p', 'note', `Needed there: ${i.req}`));
+    box.append(fix);
+    if (!i.route) { if (i.c === 'blocked') box.append(el('p', 'note', 'No route is drawn because the checker finds no way there yet.')); return; }
+    for (const t of i.route.notes) box.append(el('p', 'note warn', t));
+    i.route.legs.forEach((leg, li) => {
+      const last = li === i.route.legs.length - 1, h = el('h3', '', i.route.legs.length > 1 ? (last ? `Then: ${leg.to}` : `First: ${leg.to}`) : `From ${bench.name}`);
+      const ol = el('ol'); h.style.setProperty('--l', leg.steps[0].colour);
+      for (const s of leg.steps) {
+        const li2 = el('li'), t = el('div'); li2.tabIndex = 0;
+        t.append(el('span', '', { fight: 'Beat ', get: 'Pick up ' }[s.t] ? { fight: 'Beat ', get: /^Boss: /.test(s.text) ? 'Beat ' : 'Get ' }[s.t] + s.text.replace(/^Boss: /, '') : s.text));
+        t.append(el('small', '', (s.room || s.area) + (s.next ? `, into ${s.next}` : '') + (s.t === 'fight' && s.elsewhere ? ' (not on this path, but it has to be beaten)' : '') + (s.at ? s.at[2] === 'exact' ? '' : ' (place not exact)' : ' (place unknown)')));
+        if (s.uses && s.uses.length) { const d = el('details'); d.append(el('summary', '', 'What this room asks'), el('div', '', s.uses.join(' · '))); d.onclick = (e) => e.stopPropagation(); t.append(d); }
+        li2.append(badge(s, false), t);
+        li2.onclick = () => { const b = badges.find((q) => q.s === s); if (!b) return; map.setView(pt(b.spot[0], b.spot[1]), Math.max(map.getZoom(), 2.5), { animate: false }); if (!phone.matches) map.panBy([0, 0]); b.e.classList.add('flash'); };
+        li2.onkeydown = (e) => { if (e.key === 'Enter') li2.click(); };
+        ol.append(li2);
+      }
+      box.append(h, ol);
+    });
+    box.append(el('p', 'note', 'Exits come from the game\'s files; the room names are the randomizer\'s. The dashed line inside a room only follows its shape on the map, not the jumps.'));
+    const whole = el('button', 'back', 'Show the whole route'); whole.style.float = 'none'; whole.style.margin = '12px 0 4px'; whole.onclick = () => fit(bounds.pad(.06)); box.append(whole);
+    box.scrollTop = 0;
+  }
+  function rows() {
+    const box = $('#rows'), list = shown().filter((i) => i !== picked || on.v.has(i.c)), keep = box.scrollTop; box.replaceChildren();
+    for (const c of Object.keys(VERDICT)) {
+      const far = (i) => i.route ? i.route.legs.reduce((a, l) => a + l.steps.length, 0) : 0, part = list.filter((i) => i.c === c).sort((a, b) => far(a) - far(b)); if (!part.length) continue;
+      const h = el('h3', `c-${c}`); h.append(el('i', 'g'), `${VERDICT[c][0]} (${part.length})`); box.append(h);
+      for (const i of part) {
+        const r = el('button', `row${i === picked ? ' on' : ''}`), t = el('span', '', i.n); r.innerHTML = `<img alt="" src="${iconOf(i)}">`;
+        const steps = far(i);
+        t.append(el('small', '', [i.area, c === 'after' || c === 'blocked' ? i.v[0] + i.v.slice(1).replace(/^(FTER|LOCKED: )/, (m) => m === 'FTER' ? 'fter' : 'locked: ') : steps ? `${steps} step${steps > 1 ? 's' : ''}` : '', i.sure ? '' : 'maybe taken'].filter(Boolean).join(', ')));
+        r.append(t); r.onclick = () => { $('#list').classList.add('folded'); pick(i === picked ? null : i); }; box.append(r);
+      }
+    }
+    if (!box.children.length) box.append(el('p', 'none', 'Nothing matches. Try another word or turn a filter on.'));
+    box.scrollTop = keep; const cur = box.querySelector('.on'); if (cur) cur.scrollIntoView({ block: 'nearest' });
+  }
+  const chip = (html, pressed, click) => { const b = el('button', 'chip'); b.innerHTML = html; b.setAttribute('aria-pressed', pressed); b.onclick = () => { const p = b.getAttribute('aria-pressed') !== 'true'; b.setAttribute('aria-pressed', p); click(p); }; return b; };
+  const flip = (set, k) => (p) => { p ? set.add(k) : set.delete(k); drawPins(); rows(); };
+  for (const c of Object.keys(VERDICT)) { const b = chip(`<i class="g"></i>${VERDICT[c][0].replace('another', 'a')}`, on.v.has(c), flip(on.v, c)); b.classList.add(`c-${c}`); $('#verdicts').append(b); }
+  for (const [k, ic] of D.kinds) $('#kinds').append(chip(`<img alt="" src="${D.icons[ic]}">${k} ${D.items.filter((i) => i.k === k && i.c !== 'taken').length}`, on.k.has(k), flip(on.k, k)));
+  $('#layers').append(chip('Benches and stations', false, (p) => p ? spots.addTo(map) : spots.remove()), chip('Area names', true, (p) => { map.getPane('area').style.display = p ? '' : 'none'; }),
+    chip('Rooms not mapped yet', true, (p) => { showAll = p; base.redraw(); }));
+  $('#q').oninput = (e) => { query = e.target.value.trim().toLowerCase(); drawPins(); rows(); };
+  $('#fold').onclick = () => $('#list').classList.toggle('folded');
+  const s = D.save;
+  $('#save').textContent = `Act ${s.act}, ${s.pct}%, ${s.masks} masks + ${s.shards}/4, spool ${s.silk} + ${s.spool}/2, ${s.hearts}/3 Silk Hearts. Last bench: ${bench.name}.`;
+  const key = (stroke, dash, w, t) => `<span><svg><line x1="2" y1="6" x2="32" y2="6" stroke="${stroke}" stroke-width="${w}" stroke-dasharray="${dash}" stroke-linecap="round"/></svg>${t}</span>`;
+  $('#legend').innerHTML = '<span><b class="step" style="--l:var(--route);min-width:20px;padding:0;height:20px;font-size:11px;line-height:16px">1</b>Exit or item, placed from the game\'s files</span><span><b class="step guess" style="min-width:20px;padding:0;height:20px;font-size:11px;line-height:16px">1</b>Place not exact</span>'
+    + key('#ff5c5c', '8 8', 4, 'Way through a room: follows its shape on the map, not the jumps') + key('#5fe0e6', '2 9', 3, 'Ride') + key('#d8d8d8', '2 9', 2.5, 'Guess');
+  L.control.zoom({ position: phone.matches ? 'topright' : 'bottomright' }).addTo(map);
+  addEventListener('keydown', (e) => { if (e.key === 'Escape' && picked) pick(null); if (e.key === '/' && e.target !== $('#q') && e.target !== say) { e.preventDefault(); $('#q').focus(); } });
+
+  map.setView(pt(M.W / 2, M.H / 2), 0);
+  fit(L.latLngBounds([pt(280, 200), pt(2420, 1950)]), 1);
+  drawPins(); rows();
+  const want = decodeURIComponent(location.hash.slice(1)).toLowerCase(), first = want && (D.items.find((i) => i.n.toLowerCase() === want) || D.items.find((i) => i.c !== 'taken' && (i.n + ' ' + i.scene).toLowerCase().includes(want)));
+  if (phone.matches && first) $('#list').classList.add('folded');
+  if (first) pick(first);
+  if (location.protocol === 'https:') {                     // hosted: reload when a newer map is up, the #target brings the route back
+    let seen;
+    const check = async () => {
+      if (document.hidden || (document.hasFocus() && document.activeElement === say)) return;   // not while the player is typing
+      const r = await fetch(location.pathname, { method: 'HEAD', cache: 'no-store' }).catch(() => null), tag = r && r.ok && r.headers.get('etag');
+      if (tag && seen && tag !== seen) location.reload();
+      if (tag) seen = tag;
+    };
+    check(); setInterval(check, 30000); document.addEventListener('visibilitychange', check);
+  }
+  globalThis.SSMAP = { D, maskOf, map, pick, inside, badges: () => badges, items: D.items, fit };
+})();

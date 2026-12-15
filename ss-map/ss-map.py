@@ -1,0 +1,199 @@
+#!/usr/bin/env python3
+"""Interactive Silksong map from a save: one self-contained HTML file, no network, no server.
+
+  ss-save.sh | ss-map.py <out.html>      (save JSON on stdin, like ss-check.py; ../ss-map.sh does it all)
+
+Verdicts and paths are ss-check.py's. Positions are geo.json.gz's (ss-map-build.py). Each step and pin says
+how its place is known, and the page draws anything else than `exact` as a guess.
+"""
+import base64, collections, glob, gzip, importlib.util, json, os, re, sys
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+spec = importlib.util.spec_from_file_location("sscheck", f"{HERE}/../ss-check.py"); C = importlib.util.module_from_spec(spec); spec.loader.exec_module(C)
+DATA = os.environ["SSMAP_DATA"]                              # art, room outlines and js traced from the game: built by package.nix, never committed
+GEO = json.load(gzip.open(f"{DATA}/geo.json.gz"))
+G, P = C.G, C.P
+
+KINDS = [  # kind, icon (file in art/pins), shown at first, name pattern
+ ("Silk Heart", "Silk Hearts", 1, r"Silk Heart$"), ("Mask Shard", "Mask Shards", 1, r"Mask Shard"), ("Spool Fragment", "Spool Fragments", 1, r"Spool Fragment"),
+ ("Melody", "Conductor Melody", 1, r"Melody$"), ("Memory Locket", "Memory Lockets", 1, r"Memory Locket"), ("Crest", "Crests", 1, r"^Crest: "),
+ ("Kit or pouch", "Tool Pouch", 1, r"Crafting Kit|Tools? Pouch"), ("Pale Oil", "Pale Oil", 1, r"Pale Oil"),
+ ("Needle", "Needle Upgrades", 1, r"^Pinmaster Plinney: "), ("Everbloom", "Everbloom", 1, r"^Everbloom$"),
+ ("Ability", "Abilities", 0, "^(%s)$" % "|".join(map(re.escape, ["Silk Soar", "Cling Grip", "Faydown Cloak", "Clawline", "Swift Step", "Drifter's Cloak", "Needolin", "Needle Strike", "Elegy of the Deep", "Beastling Call", "Sylphsong"]))),
+ ("Silk Skill", "Skills", 0, "^(Silkspear|Thread Storm|Sharpdart|Rune Rage|Cross Stitch|Pale Nails)$"),
+ ("Key", "Keys", 0, r"\bKey\b(?!.*Mask Shard)"), ("Boss", "First Time Kill", 0, r"^Boss: "), ("Lost Flea", "Fleas", 0, r"^(?!.*(?i:bounty|bonus|rosaries)).*Flea\b(?! (Caravan|Brew))"),
+ ("Tool", "Red Tools", 0, "^(%s)$" % "|".join(map(re.escape, C.TOOL))), ("Craftmetal", "Craftmetal", 0, r"Craftmetal"), ("Relic", "Relic", 0, r"^Relic: "),
+ ("Old Heart", "Hunter Heart", 0, r"^(Hunter's|Pollen|Encrusted|Conjoined) Heart$")]
+kind_of = lambda n: next((k for k in KINDS if re.search(k[3], n)), None)
+MENUS = ("fast-travel/", "wish-menus/")
+title = lambda slug: re.sub(r"\b(And|Of|The|To)\b", lambda m: m[1].lower(), slug.replace("-s-", "'s-").replace("-", " ").title()).replace("'S", "'s")
+def area(room):
+    t = title(room.split("/")[0]); return t[0].upper() + t[1:]
+RAW = collections.defaultdict(list)
+for a, b, r in G["edges"]: RAW[a, b].append(r["raw"])
+KEY = re.compile(r"^have ((?:[A-Z][\w']* )*Key(?: of \w+)?)$", re.I)
+USES = re.compile(r"^(nothing|none|have |unlock )", re.I)
+
+
+def way_out(p):
+    """'lower left exit' from a placed port [scene, gate, x, y, how, fx, fy, exits on that side]."""
+    _, g, *_, fx, fy, same = p
+    side = re.match(r"left|right|top|bot|door", g)
+    v = "upper " if fy > .66 else "lower " if fy < .33 else "middle " if same > 1 else ""
+    h = "left" if fx < .33 else "right" if fx > .66 else "middle"
+    return {"left": v + "left exit", "right": v + "right exit", "top": f"exit at the top, {h}", "bot": f"exit at the bottom, {h}",
+            "door": f"doorway, {v}{h}"}.get(side and side[0], "exit")
+
+
+def steps_of(nodes, final, item):
+    """Turns a node path into numbered steps: go (a door), ride, fight, get."""
+    rooms = []                                              # [(room id, [clauses], [raw requirements])]
+    for i, (n, clause) in enumerate(nodes):
+        r = n.split("#")[0]
+        if not rooms or rooms[-1]["id"] != r: rooms.append({"id": r, "ev": set(), "uses": [], "keys": [], "first": n})
+        rooms[-1]["last"] = n
+        if clause:                                          # met on the way in, or inside this room
+            rooms[-1]["ev"] |= clause[0]
+            if nodes[i - 1][0].split("#")[0] == r:
+                rooms[-1]["keys"] += [m[1] for x in RAW[nodes[i - 1][0], n] if (m := KEY.match(x))]
+                rooms[-1]["uses"] += [x for x in RAW[nodes[i - 1][0], n] if x and not USES.match(x)]
+    rooms[-1]["ev"] |= set(final)
+    out, seen = [], set()
+    def fights(r):
+        for name, where in C.fights_for(r["ev"]):
+            if name in seen: continue
+            seen.add(name); l = GEO["loc"].get(name) or (GEO["loc"].get(name.replace(" (may be done already)", "")))
+            scene = GEO["rooms"].get(where)
+            out.append({"t": "fight", "text": name.removeprefix("Boss: "), "elsewhere": where != r["id"], "scene": scene, "area": area(where), "at": l[1:] if l else None})
+    prev_in = None
+    for r, nx in zip(rooms, rooms[1:] + [None]):
+        if r["id"].startswith(MENUS): continue
+        scene = GEO["rooms"].get(r["id"])
+        for key in r["keys"]:
+            *at, s, bid, flag = GEO["locks"].get((scene or "").lower(), (None, None, None))
+            if s and ((bid and C.done(s, bid)) or (flag and C.g(flag))): continue     # already open
+            out.append({"t": "use", "text": f"Use {key} on the lock", "scene": scene, "area": area(r["id"]), "at": at or None})
+        fights(r)
+        base = {"scene": scene, "room": G["rooms"][r["id"]], "area": area(r["id"]), "in": prev_in, "uses": sorted(set(r["uses"]))[:3]}
+        prev_in = None
+        if nx is None:
+            l = GEO["loc"].get(item)
+            out.append({**base, "t": "get", "text": item, "at": l[1:] if l else None}); continue
+        if nx["id"].startswith(MENUS):
+            to = rooms[rooms.index(nx) + 1]; s2 = GEO["rooms"].get(to["id"]); kind = nx["id"].split("/")[1].replace("-menu", "")
+            at_map = {"Bellway_01": "Bonetown", "Belltown_basement": "Belltown"}                        # stations the map draws in their parent room
+            pin = lambda s, r: next(([p[1], p[2], "exact"] for p in GEO["pins"] if p[0] == kind.replace("flea-", "") and s and p[3].startswith(at_map.get(s, s))), None)
+            a, b = pin(scene, r), pin(s2, to)
+            name = {"bellway": "Bellway", "ventrica": "Ventrica"}.get(kind, G["rooms"][nx["id"]])
+            out.append({**base, "t": "ride", "text": (f"Take the {name} to " if kind in ("bellway", "ventrica", "flea-caravan") else f"{name}, to ") + (GEO["stations"].get(s2) or area(to["id"])), "at": a, "to": b}); prev_in = b; continue
+        ports = GEO["edges"].get(r["last"] + ">" + nx["first"]) or [[None, None]]
+        a, b = (GEO["ports"].get(x) for x in ports[0])
+        at, to = (p[2:5] if p and p[2] is not None else None for p in (a, b))
+        out.append({**base, "t": "go", "text": f"Take the {way_out(a)}" if a else "Go on to the next room (exit not placed)", "at": at, "to": to,
+                    "next": area(nx["id"]) if area(nx["id"]) != area(r["id"]) else None, "ways": len(ports)}); prev_in = to
+    return out
+
+
+def route(name, text, node, st, w):
+    """Legs from the last bench: what has to be fetched first, nearest first, then the target."""
+    start_room = {r for r, s in GEO["rooms"].items() if s == P["respawnScene"]}
+    bench = [e[3] for e in G["events"] if e[2] == "bench" and e[3].split("#")[0] in start_room]
+    start = [n for n in st[0] if n in bench] or [n for n in st[0] if n.split("#")[0] in start_room]
+    first = [x for x in re.sub(r"^AFTER | \(TRICKY\)$", "", text).split(", ")] if text.startswith("AFTER") else []
+    legs, have, notes = [], set(), []
+    if "other pickups" in first: first = []; notes.append("Needs other pickups the checker can't name.")
+    def leg(target, state, start):
+        n = w.can(lambda w: w.checks[target], state)
+        if not n: return None
+        nodes = C.walk(n, state, w, start)
+        final = next((c[0] for nd, cl in w.checks[target] if nd == n for c in cl if c[0] <= state[1] and c[1] <= state[2]), ())
+        return {"to": target, "ok": not start or nodes[0][0] in start, "steps": steps_of(nodes, final, target), "n": len(nodes), "node": n}
+    keys = [n for n in w.checks if "Simple Key" in n and not C.taken(n)]
+    while first:
+        now = w.reach(extra=have)
+        opts = [(l["n"], f, l) for f in first for t in (keys if f == "Simple Key" else [f]) if (l := leg(t, now, start))]
+        if not opts: notes.append("No order found for: " + ", ".join(first)); break
+        _, f, l = min(opts, key=lambda o: o[:2]); legs.append(l); first.remove(f); start = [l["node"]]
+        have |= {f, *C.DOORS} if f == "Simple Key" else {f}
+    now = w.reach(extra=have); last = leg(name, now, start) or leg(name, st, start)
+    if last: legs.append(last)
+    if not start_room: notes.append("The logic has no room for your last bench; this path starts where the game does.")
+    elif any(not l["ok"] for l in legs): notes.append("No way found from the previous stop: that part starts where the game does.")
+    for l in legs: del l["node"], l["n"]
+    return {"legs": legs, "notes": notes}
+
+
+def items():
+    out = []
+    for n, l in GEO["loc"].items():                         # the checker's file has a scene for 356 locations, this one for all that are placed
+        G["locations"].setdefault(n, {}).setdefault("scene", l[0])
+    G["locations"]["Flea: The Slab - Cell"]["scene"] = "Slab_Cell"                  # its flag isn't named after its scene
+    G["locations"]["Flea: Memorium - Huge Flea"]["flag"] = "tamedGiantFlea"
+    for n in sorted(C.CHECKS):
+        k = kind_of(n)
+        if not k: continue
+        tk = C.taken(n); l = GEO["loc"].get(n)
+        it = {"n": n, "k": k[0], "at": l and l[1:], "scene": l and l[0], "area": area(C.CHECKS[n][0][0]), "req": C.CHECKS[n][0][2], "sure": tk is not None}
+        if tk: it |= {"v": "Already taken", "c": "taken"}
+        else:
+            v, node, st, w = C.verdict(lambda w, n=n: w.checks[n])
+            it |= {"v": v, "c": {"REACH": "reach", "TRICK": "tricky", "AFTER": "after", "BLOCK": "blocked"}[v[:5]]}
+            if node: it["route"] = route(n, v, node, st, w)
+        out.append(it)
+    return out
+
+
+def selftest():
+    """The pinned things must add up to 100%, by the game's own sum (PlayerData.CountGameCompletion, 1.1.33404). Sea of Sorrow's 7 extra points aren't in the logic."""
+    by = collections.defaultdict(set)
+    for n in C.CHECKS:
+        if (k := kind_of(n)) and n in GEO["loc"]: by[k[0]].add(n)
+    tools = {re.sub("WebShot.*", "WebShot", C.TOOL[n]) for n in by["Tool"]} - {"Extractor", "Silk Snare"}                  # these two aren't counted
+    pts = {"tools": (len(tools), 51), "silk skills": (len(by["Silk Skill"]), 6), "crests": (len(by["Crest"]) - 1, 6), "needle": (len(by["Needle"]), 4), "kits and pouches": (len(by["Kit or pouch"]), 8),
+           "silk hearts": (len(by["Silk Heart"]), 3), "masks": (len(by["Mask Shard"]) / 4, 5), "spools": (len(by["Spool Fragment"]) / 2, 9), "everbloom": (len(by["Everbloom"]), 1),
+           "abilities": (len(by["Ability"] & {"Needolin", "Swift Step", "Cling Grip", "Clawline", "Silk Soar", "Needle Strike", "Sylphsong"}), 7)}
+    for k, (n, want) in pts.items(): print("ok  " if n == want else "FAIL", k, f"{n:g}/{want}")
+    print(f"{sum(n for n, _ in pts.values()):g}% of 100% has a pin"); sys.exit(any(n != w for n, w in pts.values()))
+
+
+def data():
+    its = items()
+    sv = C.S; first = lambda k, d=None: P.get(k, d)
+    maps = [k[3:-3] for k, v in P.items() if re.fullmatch(r"Has\w+Map", k) and v]
+    labels = collections.defaultdict(list)
+    for r, s in GEO["rooms"].items():
+        b = s and GEO["boxes"].get(s)
+        if b and not r.startswith(MENUS + ("flea-caravan/",)): labels[area(r)].append((b[0] + b[2] / 2, b[1] + b[3] / 2))
+    mid = lambda v: sorted(v)[len(v) // 2]
+    used = {s["scene"].lower() for i in its for l in i.get("route", {}).get("legs", []) for s in l["steps"] if s.get("scene")}
+    bench = GEO["benches"].get(P["respawnScene"].lower())
+    return {"save": {"act": C.ACT, "pct": round(first("completionPercentage", 0)), "masks": P["maxHealth"], "shards": P["heartPieces"], "silk": P["silkMax"], "spool": P["silkSpoolParts"],
+                     "hearts": P["silkRegenMax"], "needle": P["nailUpgrades"], "missing": C.MISSING, "bench": {"scene": P["respawnScene"], "at": bench, "name": next((G["rooms"][r] for r, s in GEO["rooms"].items() if s == P["respawnScene"]), P["respawnScene"])}},
+            "game": {"act": C.ACT, "mapped": P.get("scenesMapped") or [], "mappedRead": True, "visited": P["scenesVisited"], "quill": bool(P.get("hasQuill")), "mapAll": bool(P.get("mapAllRooms")), "maps": maps,
+                     "pd": {k: v for k, v in P.items() if k in VARS and k not in ("CurrentCrestID", "MazeEntranceScene")}},
+            "kinds": [k[:3] for k in KINDS], "items": its, "labels": {a: [mid([p[0] for p in v]), mid([p[1] for p in v])] for a, v in labels.items() if len(v) > 2},
+            "pins": [p for p in GEO["pins"] if p[0] in ("bench", "bellway", "ventrica")], "boxes": {k: v for k, v in GEO["boxes"].items() if k.lower() in used},
+            "masks": {k: v for k, v in GEO["masks"].items() if k in used}}
+
+
+b64 = lambda p: base64.b64encode(open(p, "rb").read()).decode()
+txt = lambda p: open(p, encoding="utf-8").read()
+VARS = set(json.loads(re.search(r'"VARS":(\[[^\]]*\])', txt(f"{DATA}/js/map.js"))[1]))
+
+if __name__ == "__main__":
+    if sys.argv[1:] == ["--selftest"]: selftest()
+    D = data()
+    D["ask"] = {"cwd": os.environ.get("SSMAP_CLAUDE_CWD"), "url": os.environ.get("SSMAP_URL")}
+    if sys.argv[1:] == ["--json"]: json.dump(D, sys.stdout); sys.exit()
+    art = f"{DATA}/art"
+    D["icons"] = {k[1]: "data:image/png;base64," + b64(f"{art}/pins/{k[1]}.png") for k in KINDS} | {k: "data:image/png;base64," + b64(f"{art}/pins/{f}.png") for k, f in
+                  (("bench", "Benches"), ("bellway", "Bellways"), ("ventrica", "Ventrica"), ("Architect's Melody", "Architect Melody"), ("Vaultkeeper's Melody", "Vaultkeeper Melody"))}
+    D["sheet"] = "data:image/webp;base64," + b64(f"{art}/pieces-hd.webp")
+    js = "\n".join([txt(f"{HERE}/vendor/leaflet.js")] + [txt(f"{DATA}/js/{f}.js") for f in ("map", "graph", "rooms")])
+    page = txt(f"{HERE}/page.html")
+    for k, v in {"/*CSS*/": txt(f"{HERE}/vendor/leaflet.css") + txt(f"{HERE}/page.css").replace("CINZEL", "data:font/woff2;base64," + b64(f"{HERE}/vendor/cinzel.woff2")),
+                 "/*VENDOR*/": js.replace("</script", "<\\/script"), "/*DATA*/": "const D=" + json.dumps(D, separators=(",", ":")).replace("</", "<\\/"), "/*APP*/": txt(f"{HERE}/page.js")}.items():
+        page = page.replace(k, v)
+    out = sys.argv[1]; open(out, "w", encoding="utf-8").write(page)
+    n = collections.Counter(i["c"] for i in D["items"])
+    print(f"{out}: {os.path.getsize(out) / 1e6:.1f} MB, " + ", ".join(f"{v} {k}" for k, v in n.items()))
