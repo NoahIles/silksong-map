@@ -20,7 +20,7 @@ if [ -n "$publish" ]; then
 fi
 url+="${1:+#$(jq -rn --arg t "$1" '$t|@uri')}"; echo "$url"
 [ -n "$show" ] || exit 0
-browser=${SSMAP_BROWSER:-$(command -v xdg-open)}   # xdg-open may drop the #location from file links; set SSMAP_BROWSER to a browser
+browser=$(command -v "${SSMAP_BROWSER:-xdg-open}")   # xdg-open may drop the #location from file links; set SSMAP_BROWSER to a browser
 if pgrep -f 'reaper SteamLaunch AppId' >/dev/null; then
   # shellcheck disable=SC2016
   systemd-run --user --quiet --collect --expand-environment=no -- "$(command -v bash)" -c \

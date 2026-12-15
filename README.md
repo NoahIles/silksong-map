@@ -14,8 +14,8 @@ nix run github:NoahIles/silksong-map -- --show                    # draw the new
 nix run github:NoahIles/silksong-map -- --show "Silk Heart"       # open on one location
 ```
 
-From a checkout, `./ss-map.sh` does the same (it builds the map data with `nix build .#data`; it needs `python3`,
-`openssl` and `jq` on PATH).
+From a checkout, `./ss-map.sh` does the same (it builds the map data with `nix build .#data`; it needs `python3`
+and `jq` on PATH, and uses `openssl` or fetches it).
 
 | Variable | Default | Effect |
 |---|---|---|
