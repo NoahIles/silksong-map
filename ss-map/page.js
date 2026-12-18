@@ -283,6 +283,12 @@
     chip('Rooms not mapped yet', true, (p) => { showAll = p; base.redraw(); }));
   $('#q').oninput = (e) => { query = e.target.value.trim().toLowerCase(); drawPins(); rows(); };
   $('#fold').onclick = () => $('#list').classList.toggle('folded');
+  const tuck = (t) => { document.body.classList.toggle('tucked', t); $('#untuck').hidden = !t; };
+  $('#tuck').onclick = () => tuck(true); $('#untuck').onclick = () => tuck(false);
+  const toggles = () => [...document.querySelectorAll('#kinds .chip, #layers .chip')], any = () => toggles().some((b) => b.getAttribute('aria-pressed') === 'true');
+  const label = () => { $('#all').textContent = any() ? 'Hide all kinds and layers' : 'Show all kinds and layers'; };
+  $('#all').onclick = () => { const want = !any(); for (const b of toggles()) if ((b.getAttribute('aria-pressed') === 'true') !== want) b.click(); label(); };
+  $('#more').addEventListener('click', label);   // after a chip's own handler, so the label follows single clicks too
   const s = D.save;
   $('#save').textContent = `Act ${s.act}, ${s.pct}%, ${s.masks} masks + ${s.shards}/4, spool ${s.silk} + ${s.spool}/2, ${s.hearts}/3 Silk Hearts. Last bench: ${bench.name}.`;
   const key = (stroke, dash, w, t) => `<span><svg><line x1="2" y1="6" x2="32" y2="6" stroke="${stroke}" stroke-width="${w}" stroke-dasharray="${dash}" stroke-linecap="round"/></svg>${t}</span>`;
