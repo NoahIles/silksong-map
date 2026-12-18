@@ -190,7 +190,7 @@
   }
   map.on('zoomend', () => { placeBadges(); drawPins(); });
   function fit(b, max = 2.6) {
-    const left = phone.matches ? 30 : 440, right = phone.matches ? 30 : innerWidth > 1250 && picked ? 440 : 40;
+    const left = phone.matches ? 30 : $('#list').getBoundingClientRect().right + 30, right = phone.matches ? 30 : innerWidth > 1250 && picked ? 440 : 40;
     map.fitBounds(b, { paddingTopLeft: [left, picked ? 70 : 24], paddingBottomRight: [right, phone.matches ? map.getSize().y * .46 + 30 : picked ? 90 : 24], maxZoom: max, animate: false });
   }
 
@@ -269,7 +269,7 @@
         const r = el('button', `row${i === picked ? ' on' : ''}`), t = el('span', '', i.n); r.innerHTML = `<img alt="" src="${iconOf(i)}">`;
         const steps = far(i);
         t.append(el('small', '', [i.area, c === 'after' || c === 'blocked' ? i.v[0] + i.v.slice(1).replace(/^(FTER|LOCKED: )/, (m) => m === 'FTER' ? 'fter' : 'locked: ') : steps ? `${steps} step${steps > 1 ? 's' : ''}` : '', i.sure ? '' : 'maybe taken'].filter(Boolean).join(', ')));
-        r.append(t); r.onclick = () => { $('#list').classList.add('folded'); pick(i === picked ? null : i); }; box.append(r);
+        r.append(t); r.onclick = () => { if (phone.matches) $('#list').classList.add('folded'); pick(i === picked ? null : i); }; box.append(r);
       }
     }
     if (!box.children.length) box.append(el('p', 'none', 'Nothing matches. Try another word or turn a filter on.'));
