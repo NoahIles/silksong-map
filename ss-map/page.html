@@ -13,10 +13,6 @@
 <section id="list" class="panel">
   <header><h1>Pharloom</h1><button id="fold" aria-label="Show or hide the list"></button><button id="tuck" aria-label="Tuck the list into the corner"></button><p id="save"></p></header>
   <input id="q" type="search" placeholder="Search an item, boss or area" autocomplete="off">
-  <details id="more"><summary>Filters</summary>
-    <div id="verdicts" class="chips"></div><div id="kinds" class="chips"></div><div id="layers" class="chips"></div>
-    <div class="chips"><button id="all" class="chip">Hide all kinds and layers</button></div>
-  </details>
   <details id="fix"><summary>Improve this map</summary>
     <textarea id="say" rows="3" maxlength="2000" aria-label="What should change" placeholder="What is wrong or missing?"></textarea>
     <div class="chips"><a id="ask" class="chip" href="#" target="_blank" rel="noopener">Start a Claude session</a><button id="copy" class="chip">Copy the prompt</button></div>
@@ -25,6 +21,10 @@
 </section>
 <section id="detail" class="panel" hidden></section>
 <button id="untuck" class="chip" hidden aria-label="Show the list">&#9776; Pharloom</button>
+<details id="more"><summary>Filters</summary>
+    <div id="verdicts" class="chips"></div><div id="kinds" class="chips"></div><div id="layers" class="chips"></div>
+    <div class="chips"><button id="all" class="chip">Hide all kinds and layers</button></div>
+</details>
 <div id="legend"></div>
 <script>/*VENDOR*/</script>
 <script>/*DATA*/</script>
