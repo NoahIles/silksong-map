@@ -22,6 +22,11 @@ G["checks"] += [
 for c in G["checks"]:
     if c[0] == "Everbloom": c[2]["raw"] = "Act 3, Silk Soar and three of the four Old Hearts"
     if c[0] == "Bone Bottom - Spool Fragment": c[2] = {"raw": "Act 3", "dnf": [["state:act-3"]]}  # Noah, 2026-12-22; no such gate found in the scene files
+# The upstream logic has no way right to left here without a boulder only breakable from the left, yet two playthroughs
+# (2025-09 and 2026-12) took the shard with just the cloak and dash.
+for a, b, r in G["edges"]:
+    if (a, b) == tuple("far-fields/far-fields-pinstress-mask-shard#" + s for s in ("right-side", "left-side")):
+        r["dnf"].append(["received:Drifter's Cloak", "received:Swift Step", "mapper:proficient-movement"])
 S = json.load(sys.stdin)
 P = S["playerData"]
 g = lambda k: bool(P.get(k))
@@ -139,7 +144,9 @@ def atom(a, tier):
     if p[0] == "received": return 0, a[9:]
     if p[0] == "item": return 0, ITEM[p[1]]
     if p[0] == "combat": return 0, None
-    if p[0] == "count": return (0 if COUNT.get(p[1], 0) >= int(p[2]) else None), None
+    if p[0] == "count":
+        if COUNT.get(p[1], 0) >= int(p[2]): return 0, None
+        return (0, "Craftmetal") if p[1] == "craftmetal" else (None, None)  # spent, but more can be picked up or bought
     if p[0] == "capability": return 0, None  # swim, bind, break silk: all native once the save has a needle and Silkspear
     if p[0] == "state":
         if p[1] == "act-3": return 0, None if ACT >= 3 else "Act 3"  # an item nothing gives, so a verdict can say it is what's missing
@@ -199,6 +206,7 @@ class World:
         ok = lambda cl: next((c for c in cl if c[0] <= got and c[1] <= items), None)
         items, got, came = set(extra), set(), {n: None for n in G["start"]}
         keys = [c for n in self.checks if "Simple Key" in n and not taken(n) for c in self.checks[n]] if collect and "Simple Key" not in ban else []
+        metal = [c for n in self.checks if METAL.search(n) and not taken(n) for c in self.checks[n]] if collect and "Craftmetal" not in ban else []
         waiting_items = [n for n in self.checks if n in NEEDED and not HAVE.get(n) and n not in ban] if collect else []
         while True:
             size = len(came), len(got), len(items)
@@ -216,6 +224,7 @@ class World:
             for n in waiting_items:
                 if n not in items and any(node in came and ok(cl) for node, cl in self.checks[n]): items.add(n)
             if any(node in came and ok(cl) for node, cl in keys): items.update(DOORS, ["Simple Key"])
+            if any(node in came and ok(cl) for node, cl in metal): items.add("Craftmetal")
             if size == (len(came), len(got), len(items)): return came, got, items
 
     def can(self, target, state):
@@ -223,6 +232,7 @@ class World:
         return next((node for node, cl in target(self) if node in came and any(c[0] <= got and c[1] <= items for c in cl)), None)
 
 
+METAL = re.compile(r"- Craftmetal\b")  # the places that give one
 NEEDED = set()  # items some requirement asks for: only these can matter as "get first"
 for r in [e[2] for e in G["edges"]] + [e[4] for e in G["events"]] + [c[2] for c in G["checks"]]:
     for cl in r["dnf"] or []:
@@ -405,15 +415,20 @@ def summary():
 
 def selftest():
     got = [n for n in CHECKS if taken(n)]
+    COUNT["craftmetal"] = max(COUNT["craftmetal"], 1)        # what a bought thing cost is no longer in the bag
+    HAVE.update({"Craftmetal": True, "Ruined Tool": True})
+    failed = False
     for tier in (0, 1):
         w, st = state(tier, False)
         bad = [n for n in got if not w.can(lambda w, n=n: w.checks[n], st)]
         print(f"tier {tier}: {len(got) - len(bad)}/{len(got)} taken locations reachable; not: {bad}")
+        failed = tier == 1 and bool(bad)
     print("unhandled requirement terms:", sorted(UNKNOWN) or "none")
     # the checker must also be able to say no: without wall jump and dash, most of it has to go dark
     HAVE.update({"Cling Grip": False, "Swift Step": False, "Faydown Cloak": False})
     w = World(0); st = w.reach()
     print(f"same without Cling Grip, Swift Step, Faydown Cloak: {sum(bool(w.can(lambda w, n=n: w.checks[n], st)) for n in got)}/{len(got)}")
+    sys.exit(failed or bool(UNKNOWN))
 
 
 if __name__ == "__main__":
