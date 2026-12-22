@@ -278,12 +278,12 @@
     if (!box.children.length) box.append(el('p', 'none', 'Nothing matches. Try another word or turn a filter on.'));
     box.scrollTop = keep; const cur = box.querySelector('.on'); if (cur) cur.scrollIntoView({ block: 'nearest' });
   }
-  const chip = (html, pressed, click) => { const b = el('button', 'chip'); b.innerHTML = html; b.setAttribute('aria-pressed', pressed); b.onclick = () => { const p = b.getAttribute('aria-pressed') !== 'true'; b.setAttribute('aria-pressed', p); click(p); }; return b; };
+  const chip = (key, html, pressed, click) => { const b = el('button', 'chip'); b.dataset.key = key; b.innerHTML = html; b.setAttribute('aria-pressed', pressed); b.onclick = () => { const p = b.getAttribute('aria-pressed') !== 'true'; b.setAttribute('aria-pressed', p); click(p); }; return b; };
   const flip = (set, k) => (p) => { p ? set.add(k) : set.delete(k); drawPins(); rows(); };
-  for (const c of Object.keys(VERDICT)) { const b = chip(`<i class="g"></i>${VERDICT[c][0].replace('another', 'a')}`, on.v.has(c), flip(on.v, c)); b.classList.add(`c-${c}`); $('#verdicts').append(b); }
-  for (const [k, ic] of D.kinds) $('#kinds').append(chip(`<img alt="" src="${D.icons[ic]}">${k} ${D.items.filter((i) => i.k === k && i.c !== 'taken').length}`, on.k.has(k), flip(on.k, k)));
-  $('#layers').append(chip('Benches and stations', false, (p) => p ? spots.addTo(map) : spots.remove()), chip('Area names', true, (p) => { map.getPane('area').style.display = p ? '' : 'none'; }),
-    chip('Rooms not mapped yet', true, (p) => { showAll = p; base.redraw(); }));
+  for (const c of Object.keys(VERDICT)) { const b = chip(c, `<i class="g"></i>${VERDICT[c][0].replace('another', 'a')}`, on.v.has(c), flip(on.v, c)); b.classList.add(`c-${c}`); $('#verdicts').append(b); }
+  for (const [k, ic] of D.kinds) $('#kinds').append(chip(k, `<img alt="" src="${D.icons[ic]}">${k} ${D.items.filter((i) => i.k === k && i.c !== 'taken').length}`, on.k.has(k), flip(on.k, k)));
+  $('#layers').append(chip('spots', 'Benches and stations', false, (p) => p ? spots.addTo(map) : spots.remove()), chip('areas', 'Area names', true, (p) => { map.getPane('area').style.display = p ? '' : 'none'; }),
+    chip('unmapped', 'Rooms not mapped yet', true, (p) => { showAll = p; base.redraw(); }));
   $('#q').oninput = (e) => { query = e.target.value.trim().toLowerCase(); drawPins(); rows(); };
   $('#fold').onclick = () => $('#list').classList.toggle('folded');
   const tuck = (t) => { document.body.classList.toggle('tucked', t); $('#untuck').hidden = !t; };
@@ -300,8 +300,14 @@
   L.control.zoom({ position: phone.matches ? 'topright' : 'bottomright' }).addTo(map);
   addEventListener('keydown', (e) => { if (e.key === 'Escape' && picked) pick(null); if (e.key === '/' && e.target !== $('#q') && e.target !== say) { e.preventDefault(); $('#q').focus(); } });
 
+  // Filters outlast a reload: only the chips the player has flipped are kept, so a new kind still starts at its default.
+  const KEPT = 'ssmap-filters', filters = [...document.querySelectorAll('#more .chips .chip:not(#all)')];
+  let kept = {};
+  try { kept = JSON.parse(localStorage.getItem(KEPT)) || {}; } catch { /* storage off or garbled: the defaults */ }
   map.setView(pt(M.W / 2, M.H / 2), 0);
   fit(L.latLngBounds([pt(280, 200), pt(2420, 1950)]), 1);
+  for (const b of filters) if (kept[b.dataset.key] !== undefined && String(kept[b.dataset.key]) !== b.getAttribute('aria-pressed')) b.click();
+  for (const b of filters) b.addEventListener('click', () => { kept[b.dataset.key] = b.getAttribute('aria-pressed') === 'true'; try { localStorage.setItem(KEPT, JSON.stringify(kept)); } catch { /* not kept */ } });
   drawPins(); rows();
   const want = decodeURIComponent(location.hash.slice(1)).toLowerCase(), first = want && (D.items.find((i) => i.n.toLowerCase() === want) || D.items.find((i) => i.c !== 'taken' && (i.n + ' ' + i.scene).toLowerCase().includes(want)));
   if (phone.matches && first) $('#list').classList.add('folded');
