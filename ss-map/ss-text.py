@@ -5,10 +5,13 @@
 
 The text stays on your machine and in your page; none of it is in this repo.
 """
-import base64, glob, html, json, os, re, subprocess
+import base64, glob, html, json, os, re, shutil, subprocess
 
 KEY = "UKu52ePUBwetZ9wNX88o54dnfKRu0T1l".encode().hex()      # the save's key (ss-save.sh)
 GAME = "steamapps/common/Hollow Knight Silksong/Hollow Knight Silksong_Data/resources.assets"
+
+
+OPENSSL = ["openssl"] if shutil.which("openssl") else ["nix", "shell", "nixpkgs#openssl", "-c", "openssl"]  # as ss-save.sh
 
 
 def assets():
@@ -25,7 +28,7 @@ def sheets(data):
         at = m.start() + (len(m[0]) + 3) // 4 * 4
         if int.from_bytes(data[m.start() - 4:m.start()], "little") != len(m[0]): continue
         raw = base64.b64decode(data[at + 4:at + 4 + int.from_bytes(data[at:at + 4], "little")])
-        yield subprocess.run(["openssl", "enc", "-d", "-aes-256-ecb", "-K", KEY], input=raw, capture_output=True, check=True).stdout.decode()
+        yield subprocess.run([*OPENSSL, "enc", "-d", "-aes-256-ecb", "-K", KEY], input=raw, capture_output=True, check=True).stdout.decode()
 
 
 def text(s):
