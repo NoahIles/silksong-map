@@ -57,6 +57,15 @@ def verdicts():
     expect("Craftmetal in the bag", items(save(bag={"Tool Metal": 1})), "Pimpillo", "reach")
     early = items(save(hasWalljump=False, hasDoubleJump=False, hasHarpoonDash=False, act2Started=False))
     expect("cloak and dash only", early, "Far Fields (Above the Seamstress) - Mask Shard", "tricky")
+    # What the save says for places the location list has no flag or id for
+    roach = "Sinner's Road - Key Hoarding Roachkeeper In the Attic"
+    karak = "Sands of Karak - Memory Locket"
+    check("unflagged: known, not taken", all(stays[n]["sure"] and stays[n]["c"] != "taken" for n in (roach, karak)), [stays[n] for n in (roach, karak)])
+    got = save(CollectedDustCageKey=True)
+    got["sceneData"]["persistentBools"]["serializedList"] = [{"SceneName": "Coral_23", "ID": "Collectable Item Pickup", "Value": True}]
+    got = items(got)
+    for n in (roach, karak): expect("picked up", got, n, "taken")
+    check("Simple Key page", stays[roach]["wiki"].endswith("/w/Simple_Key_(Silksong)"), stays[roach]["wiki"])
     return failed
 
 
