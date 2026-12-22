@@ -46,10 +46,13 @@ Fights are assumed winnable and shop prices affordable. A step drawn as a guess 
 ## Checking a change
 
 ```bash
-./ss-save.sh | ./ss-check.py --selftest                                         # everything the save holds must be reachable
-./ss-save.sh | SSMAP_DATA=$(nix build --no-link --print-out-paths .#data) python3 -I ss-map/ss-map.py --selftest
-python3 ss-map/ui-check.py <chromium> <page.html> <screenshot dir>              # playwright; see its docstring
+nix flake check -L     # what CI runs: verdicts on made-up saves, then a made-up save through to a clicked-through page
+python3 tests/snapshot.py   # keep copies of your saves and restore points in ~/.local/share/silksong-map/saves
+SSMAP_DATA=$(nix build --no-link --print-out-paths .#data) python3 tests/run.py    # the verdicts, plus both selftests on each kept save
 ```
+
+The selftests only catch a pickup you have being called unreachable. A pickup wrongly called reachable is caught only if
+`tests/run.py` expects otherwise, so add a line there for each one found in game.
 
 ## Credits
 

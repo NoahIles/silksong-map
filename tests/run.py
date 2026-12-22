@@ -1,0 +1,93 @@
+#!/usr/bin/env python3
+"""tests/run.py: verdicts on made-up saves, then both selftests on every real save kept by tests/snapshot.py (none in CI).
+
+  SSMAP_DATA=$(nix build --no-link --print-out-paths .#data) python3 tests/run.py
+  run.py --page <chromium> <out dir>   instead: draw a made-up save through ss-map.sh and click through it (ui-check.py)
+
+SSMAP_ROOT points the verdict tests at another checkout, to see them fail there."""
+import base64, glob, json, os, subprocess, sys
+import snapshot
+
+ROOT = os.environ.get("SSMAP_ROOT") or snapshot.ROOT
+KEY = "UKu52ePUBwetZ9wNX88o54dnfKRu0T1l"  # as in ss-save.sh
+BOUGHT = ("PurchasedBonebottomHeartPiece", "PurchasedBonebottomToolMetal", "PurchasedBonebottomFaithToken")
+SHOP = "Bone Bottom Shop - "
+
+
+def save(tools=(), bag=(), **pd):
+    """A mid Act 2 save that exists nowhere: enough abilities to get around, nothing bought."""
+    p = {"completionPercentage": 40, "heartPieces": 0, "maxHealth": 6, "nailUpgrades": 1, "respawnScene": "Bonetown", "silkMax": 12,
+         "silkRegenMax": 1, "silkSpoolParts": 0, "scenesVisited": ["Tut_01", "Bonetown"], "act2Started": True,
+         **{k: True for k in ("hasDash", "hasBrolly", "hasWalljump", "hasDoubleJump", "hasHarpoonDash", "hasNeedolin", "hasNeedleThrow")}, **pd}
+    saved = lambda names, data: {"savedData": [{"Name": n, "Data": data(n)} for n in names]}
+    p["Tools"] = saved(tools, lambda n: {"IsUnlocked": True})
+    p["Collectables"] = saved(dict(bag), lambda n: {"Amount": dict(bag)[n]})
+    return {"playerData": p, "sceneData": {"persistentBools": {"serializedList": []}}}
+
+
+def items(s):
+    r = subprocess.run([sys.executable, "-I", f"{ROOT}/ss-map/ss-map.py", "--json"], input=json.dumps(s), capture_output=True, text=True)
+    if r.returncode: sys.exit(r.stderr)
+    return {i["n"]: i for i in json.loads(r.stdout)["items"]}
+
+
+def verdicts():
+    failed = []
+    def check(name, ok, got):
+        print("PASS" if ok else "FAIL", name, "" if ok else f"-> {got}")
+        if not ok: failed.append(name)
+    def expect(name, its, item, c, scene=None, text=""):
+        i = its[item]
+        check(f"{name}: {item}", i["c"] == c and scene in (None, i["scene"]) and text in i["v"], (i["c"], i["v"], i["scene"]))
+
+    gone = items(save(BoneBottomShopKeepLeft=True))
+    for n in ("Mask Shard", "Craftmetal", "Simple Key"):
+        expect("keeper gone, unbought", gone, f"{SHOP}{n} (Grindle in Act 3)", "blocked", "Coral_42", "Act 3")
+    stays = items(save())
+    expect("keeper still there", stays, f"{SHOP}Craftmetal (Grindle in Act 3)", "reach", "Bonetown")
+    bought = items(save(BoneBottomShopKeepLeft=True, **{k: True for k in BOUGHT}))
+    for n in ("Mask Shard", "Craftmetal", "Simple Key"):
+        expect("bought", bought, f"{SHOP}{n} (Grindle in Act 3)", "taken")
+    act3 = items(save(BoneBottomShopKeepLeft=True, blackThreadWorld=True))
+    expect("Act 3 sells it at Grindle", act3, f"{SHOP}Craftmetal (Grindle in Act 3)", "reach", "Coral_42")
+    # Noah's report (2026-12-22), not confirmed in the game's files
+    expect("before Act 3", stays, "Bone Bottom - Spool Fragment", "blocked", text="Act 3")
+    expect("in Act 3", act3, "Bone Bottom - Spool Fragment", "reach")
+    expect("no Craftmetal in the bag", stays, "Pimpillo", "after", text="Craftmetal")
+    expect("Craftmetal in the bag", items(save(bag={"Tool Metal": 1})), "Pimpillo", "reach")
+    early = items(save(hasWalljump=False, hasDoubleJump=False, hasHarpoonDash=False, act2Started=False))
+    expect("cloak and dash only", early, "Far Fields (Above the Seamstress) - Mask Shard", "tricky")
+    return failed
+
+
+def real():
+    failed = []
+    for f in sorted(glob.glob(f"{snapshot.SAVES}/*.json")):
+        text = open(f).read()
+        for cmd in ([f"{ROOT}/ss-check.py"], ["-I", f"{ROOT}/ss-map/ss-map.py"]):
+            r = subprocess.run([sys.executable, *cmd, "--selftest"], input=text, capture_output=True, text=True)
+            if r.returncode: failed.append(f); print("FAIL", os.path.basename(f), cmd[-1].rsplit("/")[-1], (r.stdout + r.stderr)[-600:])
+    print(f"selftests on {len(glob.glob(snapshot.SAVES + '/*.json'))} real saves: {len(set(failed))} failing")
+    return failed
+
+
+def page(chromium, out):
+    """A save file in the game's format, through ss-map.sh, then the page clicked through."""
+    os.makedirs(out, exist_ok=True)
+    s = save(tools=("Compass", "Straight Pin", "Shakra Ring", "Sting Shard", "Curve Claws", "Lava Charm", "Bell Bind", "Poison Pouch"),
+             bag={"Tool Metal": 1}, **{k: True for k in ("bellShrineBoneForest", "bellShrineWilds", "defeatedBellBeast", "defeatedLace1", "PurchasedForgeToolKit", *BOUGHT,
+                 "MerchantEnclaveShellFragment", "MerchantEnclaveSpoolPiece", "PurchasedBelltownSpoolSegment", "purchasedGrindleSpoolPiece", "purchasedGrindleToolKit", "wardBossDefeated", "PurchasedArchitectToolKit")})
+    hexkey = KEY.encode().hex()
+    body = subprocess.run(["openssl", "enc", "-aes-256-ecb", "-K", hexkey], input=json.dumps(s).encode(), capture_output=True, check=True).stdout
+    text = base64.b64encode(body); n, size = len(text), bytearray()
+    while n >= 128: size.append(n & 127 | 128); n >>= 7
+    size.append(n)
+    with open(f"{out}/user1.dat", "wb") as f: f.write(bytes(22) + size + text + b"\x0b")
+    env = os.environ | {"SSMAP_SAVE": f"{out}/user1.dat", "SSMAP_OUT": f"{out}/page.html", "SSMAP_CLAUDE_CWD": "/tmp/ssmap-checkout"}
+    subprocess.run(["bash", f"{ROOT}/ss-map.sh"], env=env, check=True)
+    sys.exit(subprocess.run([sys.executable, f"{ROOT}/ss-map/ui-check.py", chromium, f"{out}/page.html", out]).returncode)
+
+
+if __name__ == "__main__":
+    if sys.argv[1:2] == ["--page"]: page(*sys.argv[2:4])
+    sys.exit(bool(verdicts() + real()))

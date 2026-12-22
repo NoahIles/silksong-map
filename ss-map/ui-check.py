@@ -4,14 +4,17 @@ Draw the page with SSMAP_CLAUDE_CWD=/tmp/ssmap-checkout so the feedback button s
 import sys, pathlib, urllib.parse
 from playwright.sync_api import sync_playwright
 exe, page, out = sys.argv[1:4]
-def ok(name, v): print("PASS" if v else "FAIL", name, "" if v is True else v)
+failed = []
+def ok(name, v):
+    if not v: failed.append(name)
+    print("PASS" if v else "FAIL", name, "" if v is True else v)
 with sync_playwright() as p:
     b = p.chromium.launch(executable_path=exe, args=["--disable-gpu"])
     c = b.new_context(viewport={"width": 1920, "height": 1080}, offline=True); pg = c.new_page(); errs, reqs = [], []
     pg.on("pageerror", lambda e: errs.append(str(e))); pg.on("console", lambda m: errs.append(m.text) if m.type == "error" else None); pg.on("request", lambda r: reqs.append(r.url[:80]) if not r.url.startswith(("data:", "blob:")) else None)
     pg.goto(pathlib.Path(page).resolve().as_uri()); pg.wait_for_timeout(1500)
     print(pg.evaluate("""() => SSMAP.D.items.filter((i) => i.at && i.at[2] === 'exact').map((i) => { const m = SSMAP.maskOf(i.scene); if (!m) return null; let d = 1e9; for (let k = 0; k < m.far.length; k++) if (m.far[k] > 0) d = Math.min(d, Math.hypot(m.x + k % m.w + .5 - i.at[0], m.y + Math.floor(k / m.w) + .5 - i.at[1])); return [i.n, +d.toFixed(1)]; }).filter((x) => x && x[1] > 2.5)"""))
-    n0 = pg.locator(".pin").count(); ok("pins at start", n0 > 20)
+    n0 = pg.locator(".pin").count(); want = pg.evaluate("SSMAP.items.filter((i) => i.at && i.c !== 'taken' && SSMAP.D.kinds.find((k) => k[0] === i.k)[2]).length"); ok("pins at start", n0 == want > 0 or f"{n0} drawn, {want} expected")
     pg.fill("#q", pg.evaluate("SSMAP.items.find((i) => i.c !== 'taken' && !SSMAP.D.kinds.find((k) => k[0] === i.k)[2]).n.toLowerCase()")); ok("search reaches hidden kinds", pg.locator("#rows .row").count() >= 1 and pg.locator("#rows .row").first.inner_text()); pg.fill("#q", "zzz"); ok("empty search says so", "Nothing matches" in pg.inner_text("#rows")); pg.fill("#q", "")
     pg.click("#more summary"); pg.click("#verdicts .chip.c-reach"); ok("verdict filter hides", pg.locator(".pin.c-reach").count() == 0 and pg.locator("#rows .c-reach").count() == 0); pg.click("#verdicts .chip.c-reach")
     pg.click("#verdicts .chip.c-taken"); ok("taken shown on request", pg.locator(".pin.c-taken").count() > 10); pg.screenshot(path=f"{out}/ui-taken.png"); pg.click("#verdicts .chip.c-taken")
@@ -33,3 +36,4 @@ with sync_playwright() as p:
     pg.evaluate("() => SSMAP.pick(SSMAP.items.filter((i) => i.route).sort((a, b) => JSON.stringify(b.route).length - JSON.stringify(a.route).length)[0])"); pg.fill("#say", "\u00e9" * 2000); t = link()["q"][0]
     ok("session link holds the route", "Selected: " in t and "Route shown: 1. " in t or t); ok("longest prompt fits the 5000 limit", len(t) <= 5000 or len(t)); pg.fill("#say", "The pin is off"); pg.screenshot(path=f"{out}/ui-feedback.png")
     ok("no script errors", not errs or errs); ok("only the page itself was requested", len(reqs) == 1 or reqs); b.close()
+sys.exit(bool(failed))
