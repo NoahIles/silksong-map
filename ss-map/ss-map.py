@@ -128,6 +128,8 @@ def items():
     out = []
     for n, l in GEO["loc"].items():                         # the checker's file has a scene for 356 locations, this one for all that are placed
         G["locations"].setdefault(n, {}).setdefault("scene", l[0])
+    for n in C.MOVED:                                       # sold somewhere else now: pin it there
+        GEO["loc"][n] = GEO["loc"]["Grindle - Crafting Kit"]; G["locations"][n] = {"scene": "Coral_42"}
     G["locations"]["Flea: The Slab - Cell"]["scene"] = "Slab_Cell"                  # its flag isn't named after its scene
     G["locations"]["Flea: Memorium - Huge Flea"]["flag"] = "tamedGiantFlea"
     for n in sorted(C.CHECKS):

@@ -21,6 +21,7 @@ G["checks"] += [
  ["Pollen Heart", "grand-gate/nyleth-fight#room", {"raw": "Beat Nyleth", "dnf": [["event:mapper/aaa5b6fd-8789-470e-8c34-46fa8674a4ce", "state:act-3"]]}]]
 for c in G["checks"]:
     if c[0] == "Everbloom": c[2]["raw"] = "Act 3, Silk Soar and three of the four Old Hearts"
+    if c[0] == "Bone Bottom - Spool Fragment": c[2] = {"raw": "Act 3", "dnf": [["state:act-3"]]}  # Noah, 2026-12-22; no such gate found in the scene files
 S = json.load(sys.stdin)
 P = S["playerData"]
 g = lambda k: bool(P.get(k))
@@ -141,7 +142,8 @@ def atom(a, tier):
     if p[0] == "count": return (0 if COUNT.get(p[1], 0) >= int(p[2]) else None), None
     if p[0] == "capability": return 0, None  # swim, bind, break silk: all native once the save has a needle and Silkspear
     if p[0] == "state":
-        return (0 if p[1] in ("act-1", "bellshrinesanity-off", "steel-soul-off") or (p[1] == "act-3" and ACT >= 3) else None), None
+        if p[1] == "act-3": return 0, None if ACT >= 3 else "Act 3"  # an item nothing gives, so a verdict can say it is what's missing
+        return (0 if p[1] in ("act-1", "bellshrinesanity-off", "steel-soul-off") else None), None
     if p[0] == "macro":
         if p[1] in MACRO: return 0, MACRO[p[1]]
         return (None if p[1] == "steel-soul-resting-sites" else 0), None
@@ -252,11 +254,13 @@ def wish(n):
     if n not in WISH: return None
     qs, asks = WISH[n]
     return asks, "done" if QUESTS & set(qs) else "accepted" if ACCEPTED & set(qs) else "not taken"
-FLAGDONE = {"Bone Bottom Shop - Mask Shard (Grindle in Act 3)": "PurchasedBonebottomHeartPiece", "Songclave Shop - Mask Shard": "MerchantEnclaveShellFragment",
+FLAGDONE = {"Songclave Shop - Mask Shard": "MerchantEnclaveShellFragment",
             "Songclave Shop - Spool Fragment": "MerchantEnclaveSpoolPiece", "Frey (Bellhart) - Spool Fragment": "PurchasedBelltownSpoolSegment",
             "Grindle (Blasted Steps) - Spool Fragment": "purchasedGrindleSpoolPiece", "Bell Beast - Silk Heart": "defeatedBellBeast",
             "The Unravelled - Silk Heart": "wardBossDefeated", "Lace (Cradle) - Silk Heart": "defeatedLaceTower", "Forge Daughter - Crafting Kit": "PurchasedForgeToolKit", "Twelfth Architect - Crafting Kit": "PurchasedArchitectToolKit",
             "Far Fields - Pilgrim's Rest Shop - Mort's Door Tools Pouch": "PurchasedPilgrimsRestToolPouch", "Grindle - Crafting Kit": "purchasedGrindleToolKit",
+            "Bone Bottom Shop - Mask Shard (Grindle in Act 3)": "PurchasedBonebottomHeartPiece", "Bone Bottom Shop - Craftmetal (Grindle in Act 3)": "PurchasedBonebottomToolMetal",
+            "Bone Bottom Shop - Simple Key (Grindle in Act 3)": "PurchasedBonebottomFaithToken",  # the game's name for that key
             "Boss: Lace (Deep Docks)": "defeatedLace1"}
 
 
@@ -273,6 +277,13 @@ def taken(n):
         return BOOLS.get((l["scene"].lower(), l["id"]), None if l["scene"] in P["scenesVisited"] else False)
     return None
 
+
+# Grindle takes over unbought stock, but the game only offers it in Act 3 (blackThreadWorld, shopitems.bundle).
+# Bone Bottom's shopkeeper can leave before then; Mort's shop and Lumble's dice move with Act 3.
+MOVED = [n for n in CHECKS if not taken(n) and ((n.startswith("Bone Bottom Shop - ") and (ACT >= 3 or g("BoneBottomShopKeepLeft")))
+         or (ACT >= 3 and (n == "Magnetite Dice" or n.startswith("Far Fields - Pilgrim's Rest Shop - "))))]
+for n in MOVED:
+    CHECKS[n] = [("blasted-steps/blasted-steps-grindle#upper-half", [["state:act-3"]], "Sold by Grindle in Act 3")]
 
 # --- verdicts -------------------------------------------------------------------------------------
 WORLDS, STATE = {}, {}
@@ -294,7 +305,7 @@ def verdict(target):
             word = f"AFTER {', '.join(first) or 'other pickups'}" + ("" if tier == 0 else " (TRICKY)")
         return word, node, st, w
     w = state(1, True)[0]
-    miss = [i for i in (*MISSING, "20 crest slots", "27 crest slots", "32 crest slots") if w.can(target, w.reach(extra={i}, collect=True))]
+    miss = [i for i in (*MISSING, *(["Act 3"] if ACT < 3 else []), "20 crest slots", "27 crest slots", "32 crest slots") if w.can(target, w.reach(extra={i}, collect=True))]
     return "BLOCKED" + (f": needs {' or '.join(miss)}" if miss else ": needs a later act, a quest step, or rooms the logic doesn't map"), None, None, w
 
 

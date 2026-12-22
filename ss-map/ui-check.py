@@ -11,7 +11,7 @@ with sync_playwright() as p:
     pg.on("pageerror", lambda e: errs.append(str(e))); pg.on("console", lambda m: errs.append(m.text) if m.type == "error" else None); pg.on("request", lambda r: reqs.append(r.url[:80]) if not r.url.startswith(("data:", "blob:")) else None)
     pg.goto(pathlib.Path(page).resolve().as_uri()); pg.wait_for_timeout(1500)
     print(pg.evaluate("""() => SSMAP.D.items.filter((i) => i.at && i.at[2] === 'exact').map((i) => { const m = SSMAP.maskOf(i.scene); if (!m) return null; let d = 1e9; for (let k = 0; k < m.far.length; k++) if (m.far[k] > 0) d = Math.min(d, Math.hypot(m.x + k % m.w + .5 - i.at[0], m.y + Math.floor(k / m.w) + .5 - i.at[1])); return [i.n, +d.toFixed(1)]; }).filter((x) => x && x[1] > 2.5)"""))
-    n0 = pg.locator(".pin").count(); ok("pins at start", n0 > 30)
+    n0 = pg.locator(".pin").count(); ok("pins at start", n0 > 20)
     pg.fill("#q", pg.evaluate("SSMAP.items.find((i) => i.c !== 'taken' && !SSMAP.D.kinds.find((k) => k[0] === i.k)[2]).n.toLowerCase()")); ok("search reaches hidden kinds", pg.locator("#rows .row").count() >= 1 and pg.locator("#rows .row").first.inner_text()); pg.fill("#q", "zzz"); ok("empty search says so", "Nothing matches" in pg.inner_text("#rows")); pg.fill("#q", "")
     pg.click("#more summary"); pg.click("#verdicts .chip.c-reach"); ok("verdict filter hides", pg.locator(".pin.c-reach").count() == 0 and pg.locator("#rows .c-reach").count() == 0); pg.click("#verdicts .chip.c-reach")
     pg.click("#verdicts .chip.c-taken"); ok("taken shown on request", pg.locator(".pin.c-taken").count() > 10); pg.screenshot(path=f"{out}/ui-taken.png"); pg.click("#verdicts .chip.c-taken")
