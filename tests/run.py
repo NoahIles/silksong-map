@@ -66,6 +66,19 @@ def verdicts():
     got = items(got)
     for n in (roach, karak): expect("picked up", got, n, "taken")
     check("Simple Key page", stays[roach]["wiki"].endswith("/w/Simple_Key_(Silksong)"), stays[roach]["wiki"])
+    # The one-way wall in Coral_32: from below, the route must not go up through it until the save says it is broken
+    def up(s):
+        r = subprocess.run([sys.executable, "-I", f"{ROOT}/ss-check.py", "East Bench - Simple Key"],
+                           input=json.dumps(s), capture_output=True, text=True)
+        if r.returncode: sys.exit(r.stderr)
+        return r.stdout
+    step = "Pre Last Judge Room > Sands of Karak Elevator"
+    at = save(respawnScene="Coral_Judge_Arena")
+    shut = up(at)
+    check("one-way wall unbroken: route goes round", step not in shut and "path: Last Judge Arena >" in shut, shut)
+    at["sceneData"]["persistentBools"]["serializedList"] = [{"SceneName": "Coral_32", "ID": "Coral Crust Wall Tall", "Value": True}]
+    broken = up(at)
+    check("one-way wall broken: route goes up", step in broken, broken)
     return failed
 
 

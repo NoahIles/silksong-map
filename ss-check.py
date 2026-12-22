@@ -38,6 +38,11 @@ QUESTS = {n for n, d in saved("QuestCompletionData").items() if d["IsCompleted"]
 BAG = {n: d["Amount"] for n, d in saved("Collectables").items()}
 BOOLS = {(b["SceneName"].lower(), b["ID"]): b["Value"] for b in S["sceneData"]["persistentBools"]["serializedList"]}
 done = lambda scene, i: bool(BOOLS.get((scene.lower(), i)))
+# The coral wall under Pre Last Judge Room's top exit only breaks for someone who came in from the top (its "Direction
+# Control" in coral_32.bundle). The logic lets you go up through it from either side, so shut that way until it is broken.
+if not done("Coral_32", "Coral Crust Wall Tall"):
+    top = "blasted-steps/pre-last-judge-room#top-entrance"
+    G["edges"] = [e for e in G["edges"] if not (e[1] == top and e[0].startswith(top.split("#")[0]))]
 ACT = 3 if g("act3_wokeUp") or g("blackThreadWorld") else 2 if g("act2Started") else 1
 
 # Names the logic uses -> what the save says. Field and asset names come from the mod's ItemSet.cs.
