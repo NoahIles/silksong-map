@@ -233,6 +233,9 @@
     const back = el('button', 'back', 'Close'); back.onclick = () => pick(null);
     const v = el('div', `verdict c-${i.c}`); v.append(el('i', 'g'), el('span', '', i.c === 'reach' || i.c === 'tricky' || i.c === 'wish' ? VERDICT[i.c][0] : i.v[0] + i.v.slice(1).replace(/^(FTER|LOCKED)/, (m) => m.toLowerCase())));
     box.append(back, el('h2', '', i.n), v);
+    if (i.desc) box.append(el('p', 'note', `${i.item}: ${i.desc}`));
+    const wiki = el('a', '', `${i.item} on the wiki`); wiki.href = i.wiki; wiki.target = '_blank'; wiki.rel = 'noopener';
+    const p = el('p', 'note'); p.append(wiki); box.append(p);
     if (VERDICT[i.c][1]) box.append(el('p', 'note', VERDICT[i.c][1]));
     if (i.wish) box.append(el('p', 'note', `The wish: ${i.wish[0]} (${{ accepted: 'you have accepted it', 'not taken': 'you haven\'t accepted it yet' }[i.wish[1]]})`));
     if (!i.sure) box.append(el('p', 'note warn', 'The save can\'t say whether you already have this.'));

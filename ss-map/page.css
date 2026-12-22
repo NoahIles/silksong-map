@@ -65,7 +65,7 @@ summary { padding: 2px 16px 6px; cursor: pointer; color: var(--dim); font-size: 
 .here { background: #fff; color: #000; font-weight: 700; font-size: 13px; padding: 2px 9px; border-radius: 99px; width: max-content; transform: translate(-50%, 12px); box-shadow: 0 0 0 1.5px #000, 0 2px 6px #000; }
 
 .back { background: none; border: 1px solid var(--line); border-radius: 6px; padding: 4px 12px; cursor: pointer; float: right; margin-left: 10px; } .back:hover { background: #23262f; }
-.verdict { display: flex; gap: 8px; align-items: center; color: var(--c); font-weight: 600; } .note { color: var(--dim); font-size: 13.5px; margin: 6px 0; } .warn { color: var(--tricky); }
+.verdict { display: flex; gap: 8px; align-items: center; color: var(--c); font-weight: 600; } .note { color: var(--dim); font-size: 13.5px; margin: 6px 0; } .warn { color: var(--tricky); } .note a { color: var(--after); }
 #detail h3 { font-size: 14.5px; margin: 18px 0 4px; color: var(--l); } ol { list-style: none; margin: 0; padding: 0; }
 #detail li { display: flex; gap: 11px; padding: 7px 6px; border-radius: 6px; cursor: pointer; align-items: flex-start; } #detail li:hover { background: #1f222b; }
 #detail li .step { flex: none; min-width: 26px; padding: 0 3px; height: 26px; font-size: 13px; line-height: 22px; box-shadow: none; } #detail li small { display: block; color: var(--dim); font-size: 12.5px; }

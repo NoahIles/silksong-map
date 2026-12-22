@@ -37,6 +37,7 @@ and `jq` on PATH, and uses `openssl` or fetches it).
 | `ss-save.sh` | Decrypts a save to JSON, read only |
 | `ss-check.py` | Checks the logic against the save: REACHABLE, TRICKY (needs precise movement), AFTER x (get x first), BLOCKED. Also a CLI: `./ss-save.sh \| ./ss-check.py Whiteward` |
 | `ss-map/ss-map.py` | Builds the route for each missing item and writes the page |
+| `ss-map/ss-text.py` | Item descriptions, read from your installed game when the page is drawn (`SSMAP_GAME` if it isn't in a Steam library) |
 | `ss-map/page.*` | The page itself, on Leaflet |
 | `ss-map.sh` | Runs it all: decrypt, draw, publish, open |
 | `ss-assets.py` | Research tool: looks up names, text and scenes in the game's files |

@@ -6,7 +6,7 @@
 Verdicts and paths are ss-check.py's. Positions are geo.json.gz's (ss-map-build.py). Each step and pin says
 how its place is known, and the page draws anything else than `exact` as a guess.
 """
-import base64, collections, glob, gzip, importlib.util, json, os, re, sys
+import base64, collections, glob, gzip, importlib.util, json, os, re, subprocess, sys, urllib.parse
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 spec = importlib.util.spec_from_file_location("sscheck", f"{HERE}/../ss-check.py"); C = importlib.util.module_from_spec(spec); spec.loader.exec_module(C)
@@ -28,6 +28,28 @@ KINDS = [  # kind, icon (file in art/pins), shown at first, name pattern
 kind_of = lambda n: next((k for k in KINDS if re.search(k[3], n)), None)
 MENUS = ("fast-travel/", "wish-menus/")
 title = lambda slug: re.sub(r"\b(And|Of|The|To)\b", lambda m: m[1].lower(), slug.replace("-s-", "'s-").replace("-", " ").title()).replace("'S", "'s")
+GENERIC = ("Silk Heart", "Mask Shard", "Spool Fragment", "Memory Locket", "Pale Oil", "Craftmetal")
+
+
+def subject(n, kind):
+    """What the location gives, as the game and the wiki name it."""
+    if kind in GENERIC: return kind
+    if "Simple Key" in n or "Roachkeeper" in n: return "Simple Key"
+    if kind == "Lost Flea": return "Lost Flea"
+    if kind == "Kit or pouch": return "Tool Pouch" if "Pouch" in n else "Crafting Kit"
+    s = re.sub(r"^(Boss|Crest|Relic|Pinmaster Plinney|[^:]* Shop -)[: ] *| \(.*?\)| at bugs .*", "", n)
+    return {"Progressive Claw Mirror": "Claw Mirror"}.get(s, s)
+
+
+def wiki(s, kind):
+    """The item's page on hollowknight.wiki (titles checked against its API, 2026-12-22)."""
+    if kind == "Crest": t = f"{s} Crest"
+    elif "Vesticrest" in s: t = "Crests"
+    else: t = {"Lost Flea": "Flea", "Evolved Hunter Crest": "Hunter Crest", "Arcane Egg": "Arcane Egg (Silksong)",
+               "Mask Shard": "Mask Shard (Silksong)", "Simple Key": "Simple Key (Silksong)"}.get(s, s)
+    return "https://hollowknight.wiki/w/" + urllib.parse.quote(t.replace(" ", "_"), safe="()_")
+
+
 def area(room):
     t = title(room.split("/")[0]); return t[0].upper() + t[1:]
 RAW = collections.defaultdict(list)
@@ -125,8 +147,14 @@ def route(name, text, node, st, w):
     return {"legs": legs, "notes": notes}
 
 
+def descriptions():
+    """The game's own words for each item, if the game is installed here (ss-text.py)."""
+    try: return json.loads(subprocess.check_output([sys.executable, "-I", f"{HERE}/ss-text.py"]))
+    except (subprocess.CalledProcessError, OSError, ValueError) as e: print(f"no item descriptions: {e}", file=sys.stderr); return {}
+
+
 def items():
-    out = []
+    out, text = [], descriptions()
     for n, l in GEO["loc"].items():                         # the checker's file has a scene for 356 locations, this one for all that are placed
         G["locations"].setdefault(n, {}).setdefault("scene", l[0])
     for n in C.MOVED:                                       # sold somewhere else now: pin it there
@@ -138,6 +166,7 @@ def items():
         if not k: continue
         tk = C.taken(n); l = GEO["loc"].get(n)
         it = {"n": n, "k": k[0], "at": l and l[1:], "scene": l and l[0], "area": area(C.CHECKS[n][0][0]), "req": C.CHECKS[n][0][2], "sure": tk is not None}
+        s = subject(n, k[0]); it |= {"item": s, "wiki": wiki(s, k[0]), "desc": None if k[0] == "Boss" else text.get(s)}
         if tk: it |= {"v": "Already taken", "c": "taken"}
         else:
             v, node, st, w = C.verdict(lambda w, n=n: w.checks[n])

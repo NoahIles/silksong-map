@@ -101,7 +101,7 @@ RELIC = {"Weaver Effigy (Keelal, Shellwood)": "Weaver Totem Witch", "Weaver Effi
          "Choral Commandment (Moss Grotto)": "Seal Chit Aspid_01", "Choral Commandment (Eastern Whiteward)": "Seal Chit Silk Siphon",
          "Rune Harp (High Halls)": "Weaver Record Conductor", "Rune Harp (Weavenest Cindril)": "Weaver Record Sprint_Challenge", "Rune Harp (Weavenest Atla)": "Weaver Record Weave_08",
          "Bone Scroll (Wisp Thicket)": "Bone Record Wisp Top", "Bone Scroll (Underworks)": "Bone Record Understore_Map_Room",
-         "Bone Scroll (Far Fields)": "Bone Record Bone_East_14", "Bone Scroll (Greymoor)": "Bone Record Greymoor_flooded_corridor", "Arcane Egg": "Ancient Egg Abyss Middle"}
+         "Bone Scroll (Greymoor) at bugs lonely resting place": "Bone Record Greymoor_flooded_corridor", "Bone Scroll (Far Fields)": "Bone Record Bone_East_14", "Bone Scroll (Greymoor)": "Bone Record Greymoor_flooded_corridor", "Arcane Egg": "Ancient Egg Abyss Middle"}
 HAVE.update({"Relic: " + n: a in RELICS for n, a in RELIC.items()})
 # Simple Keys: the save counts the ones held, not the doors they went into, so any key held opens any of the four doors.
 DOORS = [f"Simple Key ({d})" for d in ("Wormways", "Deep Docks", "Green Prince", "Rosary Bank")]
@@ -271,7 +271,14 @@ FLAGDONE = {"Songclave Shop - Mask Shard": "MerchantEnclaveShellFragment",
             "Far Fields - Pilgrim's Rest Shop - Mort's Door Tools Pouch": "PurchasedPilgrimsRestToolPouch", "Grindle - Crafting Kit": "purchasedGrindleToolKit",
             "Bone Bottom Shop - Mask Shard (Grindle in Act 3)": "PurchasedBonebottomHeartPiece", "Bone Bottom Shop - Craftmetal (Grindle in Act 3)": "PurchasedBonebottomToolMetal",
             "Bone Bottom Shop - Simple Key (Grindle in Act 3)": "PurchasedBonebottomFaithToken",  # the game's name for that key
-            "Boss: Lace (Deep Docks)": "defeatedLace1"}
+            "Boss: Lace (Deep Docks)": "defeatedLace1",
+            "Boss: Lost Garmond": "garmondBlackThreadDefeated",
+            # What the game's own object sets (the Roachkeeper's Simple Key) or tests (the two fleas the randomizer hooks).
+            "Sinner's Road - Key Hoarding Roachkeeper In the Attic": "CollectedDustCageKey",
+            "Flea: Greymoor - Kratt": "CaravanLechSaved", "Flea: Putrified Ducts - Vog": "MetTroupeHunterWild"}
+# Pickups the location list has no id for, each the only one in its scene (game files, 1.1.33404).
+for n, s in (("Sands of Karak - Memory Locket", "Coral_23"), ("Sands of Karak East Bench - Simple Key", "Bellshrine_Coral")):
+    G["locations"].setdefault(n, {}).update(scene=s, id="Collectable Item Pickup")
 
 
 def taken(n):
@@ -280,6 +287,7 @@ def taken(n):
     if n in HAVE: return HAVE[n]
     if n in WISH: return wish(n)[1] == "done"
     if n in FLAGDONE: return g(FLAGDONE[n])
+    if n == "Boss: Pinstress": return "Pinstress Battle" in QUESTS
     if "flag" in l: return g(l["flag"])
     if "Flea" in n and "SavedFlea_" + l.get("scene", "") in P: return g("SavedFlea_" + l["scene"])
     if l.get("id") in ("Heart Piece", "Heart Piece (1)", "Silk Spool"): return done(l["scene"], l["id"])
