@@ -4,7 +4,7 @@
   python3 -I ss-map-build.py <randomizer files dir> <room_graph_data.json> <pharloom-calculator dir> <out geo.json.gz>
 
 Sources, all MIT: Batatvideogames/silksong-archipelago-randomizer (room -> scene, port -> gate, location x/y) and
-betorzdev/pharloom-calculator (js/map.js room boxes, kb/data/game doors, scene sizes, benches, read from the game).
+betorzdev/pharloom-calculator (js/map.js room boxes, kb/data/game doors, scene sizes, benches, js/shop.js prices, read from the game).
 A point of a scene goes where the game puts Hornet's compass: x/width across the room's box, y/height up it
 (GameMap.GetMapPosition). Every position carries how it was found:
   exact  the game's own coordinates in a room the map draws
@@ -86,7 +86,12 @@ def main(ap, graph, pc, out):
         x, y, w, h, b = masks.get(l[0].lower(), (0, 0, 0, 0, "")); raw, row = base64.b64decode(b), (w + 7) >> 3
         if w and l[3] == "exact" and not any(raw[j * row + (i >> 3)] >> (7 - (i & 7)) & 1 for j in range(h) for i in range(w) if (x + i - l[1]) ** 2 + (y + j - l[2]) ** 2 < 144): l[3] = "off"
     boxes = {k: v[:4] for k, v in M["ROOMS"].items() if v[2]}
-    geo = {"rooms": rooms, "ports": P, "edges": edges, "loc": loc, "stations": stations, "pins": pins, "benches": benches, "locks": locks, "masks": masks, "boxes": boxes}
+    js = rd(f"{pc}/js/shop.js")                              # generated there, one JSON row a line
+    rows = lambda name: re.search(rf"const {name} = [\[{{]\n(.*?)\n  [\]}}];", js, re.S)[1].splitlines()
+    scenes = json.loads("{" + "".join(rows("VENDORS")).rstrip(",") + "}")
+    needle = {k: int(v) for k, v in re.findall(r'"(\w+)": (\d+)', re.search(r"const NEEDLE = (.*)", js)[1])}
+    shop = [{k: r[k] for k in ("vendor", "tool", "name", "price", "craftmetal") if k in r} | {"scenes": scenes[r["vendor"]]} for r in (json.loads(l.strip().rstrip(",")) for l in rows("SHOP"))]
+    geo = {"rooms": rooms, "ports": P, "edges": edges, "loc": loc, "stations": stations, "pins": pins, "benches": benches, "locks": locks, "masks": masks, "boxes": boxes, "shop": shop, "needle": needle}
     with open(out, "wb") as f: f.write(gzip.compress(json.dumps(geo, separators=(",", ":")).encode(), mtime=0))
     how = collections.Counter(v[3] for v in loc.values()); ph = collections.Counter(p[4] for p in P.values())
     print(f"{out}: {sum(bool(v) for v in rooms.values())}/{len(rooms)} rooms with a scene, {len(P)}/{len(port)} ports placed {dict(ph)}, {len(loc)} locations {dict(how)}")

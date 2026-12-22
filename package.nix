@@ -39,9 +39,13 @@
   };
 
   data = runCommand "silksong-map-data" {nativeBuildInputs = [python3];} ''
-    mkdir -p $out/art $out/js
+    mkdir -p $out/art/traders $out/js
     cp ${pharloom}/assets/map/pieces-hd.webp $out/art/
     cp -r ${randomizer}/src/SilksongRandomizer/Assets/MapPins $out/art/pins
+    for t in forge-daughter:forgedaughter frey:bellhart-shopkeep jubilana:city-merchant mort:pilgrim-rest-shop \
+      mottled-skarr:ant-merchant pebb:bb-shopkeep plinney:pinsmith twelfth-architect:architect; do
+      cp ${pharloom}/assets/map/people/''${t#*:}.webp $out/art/traders/''${t%:*}.webp
+    done
     cp ${pharloom}/js/{map,graph,rooms}.js $out/js/
     python3 -I ${./ss-map/ss-map-build.py} ${randomizer}/APWorld/silksong/tracker \
       ${randomizer}/APWorld/silksong/room_graph_data.json ${pharloom} $out/geo.json.gz

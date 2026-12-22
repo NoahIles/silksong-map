@@ -50,6 +50,12 @@ def verdicts():
         expect("bought", bought, f"{SHOP}{n} (Grindle in Act 3)", "taken")
     act3 = items(save(BoneBottomShopKeepLeft=True, blackThreadWorld=True))
     expect("Act 3 sells it at Grindle", act3, f"{SHOP}Craftmetal (Grindle in Act 3)", "reach", "Coral_42")
+    # Prices, from the game's shop table: the same ware costs more once Grindle has it
+    ware = f"{SHOP}Craftmetal (Grindle in Act 3)"
+    for name, its, n, want in (("Pebb's price", stays, ware, ("pebb", 60)), ("Grindle's price", act3, ware, ("grindle", 120)), ("needle", stays, "Pinmaster Plinney: Hivesteel Needle", ("plinney", 450)),
+                               ("tool", stays, "Snitch Pick", ("grindle", 740)), ("in a shop's room, not sold", stays, "Bellhart Roof - Memory Locket", None)):
+        s = its[n].get("shop"); check(f"{name}: {n}", (s and (s["by"], s["price"])) == want, s)
+    check("wares priced", sum(bool(i.get("shop")) for i in stays.values()) == 40, sum(bool(i.get("shop")) for i in stays.values()))
     # Noah's report (2026-12-22), not confirmed in the game's files
     expect("before Act 3", stays, "Bone Bottom - Spool Fragment", "blocked", text="Act 3")
     expect("in Act 3", act3, "Bone Bottom - Spool Fragment", "reach")

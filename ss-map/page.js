@@ -66,6 +66,31 @@
   const PLACE = { room: 'Only the room is known, so the pin is in its middle.', off: 'The game has it outside the shape the map draws for its room, so this spot is approximate.', door: 'It is inside a room the map doesn\'t draw, so the pin is at that room\'s door.' };
   const pins = L.layerGroup().addTo(map);
   let query = '', picked = null;
+  const fmt = (n) => n.toLocaleString('en');
+  function price(s) {   // what a ware costs, each currency with its icon
+    const e = el('span', 'price');
+    for (const [k, n, name] of [['rosaries', s.price, 'rosaries'], ['craftmetal', s.craftmetal, 'Craftmetal'], ['oil', s.oil, 'Pale Oil']]) if (n) {
+      const c = el('span', '', fmt(n)), img = el('img'); img.src = D.icons[k]; img.alt = name; img.title = name; c.append(img); e.append(c);
+    }
+    if (!e.children.length) e.append(el('span', '', 'Free'));
+    return e;
+  }
+  function trader(i) {   // the shopkeeper, the price, and the rest of the stock
+    const s = i.shop, box = el('section', 'shop'), top = el('div', 'keeper'), who = el('div'), art = el('img', D.traders[s.by] ? '' : 'none'), have = D.save.rosaries, short = s.price - have;
+    art.src = D.traders[s.by] || D.icons.trader; art.alt = '';
+    who.append(el('small', '', 'Sold by'), el('b', '', s.name), price(s));
+    if (i.c !== 'taken' && s.price) who.append(el('small', short > 0 ? 'short' : 'enough', short > 0 ? `You carry ${fmt(have)}, ${fmt(short)} short` : `You carry ${fmt(have)}, enough`));
+    top.append(art, who); box.append(top);
+    const rest = D.items.filter((o) => o !== i && o.shop && o.shop.by === s.by).sort((a, b) => (a.c === 'taken') - (b.c === 'taken') || a.shop.price - b.shop.price);
+    if (rest.length) {
+      const list = el('div', 'stock'); box.append(el('h3', '', `Also from ${s.name}`), list);
+      for (const o of rest) {
+        const r = el('button', `ware${o.c === 'taken' ? ' got' : ''}`), img = el('img'); img.src = iconOf(o); img.alt = '';
+        r.append(img, el('span', '', o.item), o.c === 'taken' ? el('small', '', 'Got it') : price(o.shop)); r.onclick = () => pick(o); list.append(r);
+      }
+    }
+    return box;
+  }
   const hit = (i) => [i.n, i.k, i.area, i.scene, i.req].join(' ').toLowerCase().includes(query);
   const shown = () => D.items.filter((i) => i === picked || (on.v.has(i.c) && (query ? hit(i) : on.k.has(i.k))));
   let size = 36;
@@ -82,7 +107,7 @@
       const d = el('div', `pin c-${i.c}${i.at[2] === 'exact' ? '' : ' approx'}${i === picked ? ' on' : ''}`);
       d.style.setProperty('--s', size + 'px');
       d.innerHTML = `<img alt="" src="${iconOf(i)}"><i class="g"></i>`;
-      const tip = el('div'); tip.append(el('b', '', i.n), el('span', '', i.v));
+      const tip = el('div'); tip.append(el('b', '', i.n), el('span', '', i.v)); if (i.shop) tip.append(price(i.shop));
       L.marker(pt(i.at[0], i.at[1]), { riseOnHover: true, zIndexOffset: i === picked ? 900 : i.c === 'blocked' ? -100 : 0, keyboard: false,
         icon: L.divIcon({ className: '', html: d, iconSize: [size, size], iconAnchor: [size / 2 - (n - (g.length - 1) / 2) * gap, size / 2] }) })
         .bindTooltip(tip, { direction: 'top', offset: [(n - (g.length - 1) / 2) * gap, -18] }).on('click', () => pick(i)).addTo(pins);
@@ -233,10 +258,12 @@
     const back = el('button', 'back', 'Close'); back.onclick = () => pick(null);
     const v = el('div', `verdict c-${i.c}`); v.append(el('i', 'g'), el('span', '', i.c === 'reach' || i.c === 'tricky' || i.c === 'wish' ? VERDICT[i.c][0] : i.v[0] + i.v.slice(1).replace(/^(FTER|LOCKED)/, (m) => m.toLowerCase())));
     box.append(back, el('h2', '', i.n), v);
+    if (i.shop) box.append(trader(i));
     if (i.desc) box.append(el('p', 'note', `${i.item}: ${i.desc}`));
     const wiki = el('a', '', `${i.item} on the wiki`); wiki.href = i.wiki; wiki.target = '_blank'; wiki.rel = 'noopener';
     const p = el('p', 'note'); p.append(wiki); box.append(p);
-    if (VERDICT[i.c][1]) box.append(el('p', 'note', VERDICT[i.c][1]));
+    const poor = i.shop && i.shop.price > D.save.rosaries && (i.c === 'reach' || i.c === 'tricky');
+    if (poor) box.append(el('p', 'note', 'You can get there now, but not pay for it yet.')); else if (VERDICT[i.c][1]) box.append(el('p', 'note', VERDICT[i.c][1]));
     if (i.wish) box.append(el('p', 'note', `The wish: ${i.wish[0]} (${{ accepted: 'you have accepted it', 'not taken': 'you haven\'t accepted it yet' }[i.wish[1]]})`));
     if (!i.sure) box.append(el('p', 'note warn', 'The save can\'t say whether you already have this.'));
     if (!i.at) box.append(el('p', 'note warn', 'Its place is unknown, so it has no pin.')); else if (PLACE[i.at[2]]) box.append(el('p', 'note warn', PLACE[i.at[2]]));
@@ -250,7 +277,7 @@
       const ol = el('ol'); h.style.setProperty('--l', leg.steps[0].colour);
       for (const s of leg.steps) {
         const li2 = el('li'), t = el('div'); li2.tabIndex = 0;
-        t.append(el('span', '', { fight: 'Beat ', get: 'Pick up ' }[s.t] ? { fight: 'Beat ', get: /^Boss: /.test(s.text) ? 'Beat ' : 'Get ' }[s.t] + s.text.replace(/^Boss: /, '') : s.text));
+        t.append(el('span', '', { fight: 'Beat ', get: 'Pick up ' }[s.t] ? { fight: 'Beat ', get: /^Boss: /.test(s.text) ? 'Beat ' : i.shop && s.text === i.n ? 'Buy ' : 'Get ' }[s.t] + s.text.replace(/^Boss: /, '') : s.text));
         t.append(el('small', '', (s.room || s.area) + (s.next ? `, into ${s.next}` : '') + (s.t === 'fight' && s.elsewhere ? ' (not on this path, but it has to be beaten)' : '') + (s.at ? s.at[2] === 'exact' ? '' : ' (place not exact)' : ' (place unknown)')));
         if (s.uses && s.uses.length) { const d = el('details'); d.append(el('summary', '', 'What this room asks'), el('div', '', s.uses.join(' · '))); d.onclick = (e) => e.stopPropagation(); t.append(d); }
         li2.append(badge(s, false), t);
@@ -273,7 +300,7 @@
         const r = el('button', `row${i === picked ? ' on' : ''}`), t = el('span', '', i.n); r.innerHTML = `<img alt="" src="${iconOf(i)}">`;
         const steps = far(i);
         t.append(el('small', '', [i.area, c === 'after' || c === 'blocked' ? i.v[0] + i.v.slice(1).replace(/^(FTER|LOCKED: )/, (m) => m === 'FTER' ? 'fter' : 'locked: ') : steps ? `${steps} step${steps > 1 ? 's' : ''}` : '', i.sure ? '' : 'maybe taken'].filter(Boolean).join(', ')));
-        r.append(t); r.onclick = () => { if (phone.matches) $('#list').classList.add('folded'); pick(i === picked ? null : i); }; box.append(r);
+        r.append(t); if (i.shop && c !== 'taken') r.append(price(i.shop)); r.onclick = () => { if (phone.matches) $('#list').classList.add('folded'); pick(i === picked ? null : i); }; box.append(r);
       }
     }
     if (!box.children.length) box.append(el('p', 'none', 'Nothing matches. Try another word or turn a filter on.'));

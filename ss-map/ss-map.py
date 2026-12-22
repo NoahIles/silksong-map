@@ -152,6 +152,23 @@ TIPS = {"Flea: The Slab - Bellway": "No wall to break: it's in a hidden room, co
         "of the room, climb the narrow shaft up (Cling Grip, Faydown Cloak), then go left."}
 
 
+# What the game calls a ware in its shop table, where that isn't a tool.
+WARE = {"INV_NAME_CREST_SOCKET": "Memory Locket", "SHOP_SHELLFRAG_NAME": "Mask Shard", "SHOP_SPOOL_SEGMENT_NAME": "Spool Fragment", "INV_NAME_TOOL_METAL": "Craftmetal",
+        "INV_NAME_TOKEN_FAITH": "Simple Key", "INV_MSG_TOOLKIT": "Crafting Kit", "INV_NAME_TOOLPOUCH": "Tool Pouch", "INV_NAME_WARD_KEY": "White Key",
+        "INV_NAME_ARCHITECT_KEY": "Architect's Key", "INV_NAME_R_PSALM_CYL": "Psalm Cylinder"}
+slug = lambda s: s.lower().replace("'", "").replace(" ", "-")
+SOLD = {(s, w.get("tool") or slug(WARE[w["name"]])): w for w in GEO["shop"] if "tool" in w or w["name"] in WARE for s in w["scenes"]}
+FOUND = ("Bellhart Roof - Memory Locket", "Volatile Flintbeetles - Memory Locket")     # in a shop's room, but not from the shop
+NEEDLES = {"Sharpened": {}, "Shining": {"oil": 1}, "Hivesteel": {"price": GEO["needle"]["further"], "oil": 1}, "Pale Steel": {"price": GEO["needle"]["final"], "oil": 1}}
+
+
+def sold(n, item, scene):
+    """Who sells it and for what: {by, name, price, craftmetal, oil}, or None."""
+    if n.startswith("Pinmaster Plinney: "): w = {"vendor": "plinney", "price": 0} | NEEDLES[item.removesuffix(" Needle")]
+    else: w = None if n in FOUND else SOLD.get(((scene or "").lower(), slug(item)))
+    return w and {"by": w["vendor"], "name": w["vendor"].replace("-", " ").title()} | {k: w[k] for k in ("price", "craftmetal", "oil") if k in w}
+
+
 def descriptions():
     """The game's own words for each item, if the game is installed here (ss-text.py)."""
     try: return json.loads(subprocess.check_output([sys.executable, "-I", f"{HERE}/ss-text.py"]))
@@ -171,7 +188,7 @@ def items():
         if not k: continue
         tk = C.taken(n); l = GEO["loc"].get(n)
         it = {"n": n, "k": k[0], "at": l and l[1:], "scene": l and l[0], "area": area(C.CHECKS[n][0][0]), "req": C.CHECKS[n][0][2], "sure": tk is not None, "tip": TIPS.get(n)}
-        s = subject(n, k[0]); it |= {"item": s, "wiki": wiki(s, k[0]), "desc": None if k[0] == "Boss" else text.get(s)}
+        s = subject(n, k[0]); it |= {"item": s, "wiki": wiki(s, k[0]), "desc": None if k[0] == "Boss" else text.get(s), "shop": sold(n, s, it["scene"])}
         if tk: it |= {"v": "Already taken", "c": "taken"}
         else:
             v, node, st, w = C.verdict(lambda w, n=n: w.checks[n])
@@ -207,7 +224,7 @@ def data():
     used = {s["scene"].lower() for i in its for l in i.get("route", {}).get("legs", []) for s in l["steps"] if s.get("scene")}
     bench = GEO["benches"].get(P["respawnScene"].lower())
     return {"save": {"act": C.ACT, "pct": round(first("completionPercentage", 0)), "masks": P["maxHealth"], "shards": P["heartPieces"], "silk": P["silkMax"], "spool": P["silkSpoolParts"],
-                     "hearts": P["silkRegenMax"], "needle": P["nailUpgrades"], "missing": C.MISSING, "bench": {"scene": P["respawnScene"], "at": bench, "name": next((G["rooms"][r] for r, s in GEO["rooms"].items() if s == P["respawnScene"]), P["respawnScene"])}},
+                     "hearts": P["silkRegenMax"], "needle": P["nailUpgrades"], "rosaries": first("geo", 0), "missing": C.MISSING, "bench": {"scene": P["respawnScene"], "at": bench, "name": next((G["rooms"][r] for r, s in GEO["rooms"].items() if s == P["respawnScene"]), P["respawnScene"])}},
             "game": {"act": C.ACT, "mapped": P.get("scenesMapped") or [], "mappedRead": True, "visited": P["scenesVisited"], "quill": bool(P.get("hasQuill")), "mapAll": bool(P.get("mapAllRooms")), "maps": maps,
                      "pd": {k: v for k, v in P.items() if k in VARS and k not in ("CurrentCrestID", "MazeEntranceScene")}},
             "kinds": [k[:3] for k in KINDS], "items": its, "labels": {a: [mid([p[0] for p in v]), mid([p[1] for p in v])] for a, v in labels.items() if len(v) > 2},
@@ -226,7 +243,11 @@ if __name__ == "__main__":
     if sys.argv[1:] == ["--json"]: json.dump(D, sys.stdout); sys.exit()
     art = f"{DATA}/art"
     D["icons"] = {k[1]: "data:image/png;base64," + b64(f"{art}/pins/{k[1]}.png") for k in KINDS} | {k: "data:image/png;base64," + b64(f"{art}/pins/{f}.png") for k, f in
-                  (("bench", "Benches"), ("bellway", "Bellways"), ("ventrica", "Ventrica"), ("Architect's Melody", "Architect Melody"), ("Vaultkeeper's Melody", "Vaultkeeper Melody"))}
+                  (("bench", "Benches"), ("bellway", "Bellways"), ("ventrica", "Ventrica"), ("Architect's Melody", "Architect Melody"), ("Vaultkeeper's Melody", "Vaultkeeper Melody"), ("rosaries", "Rosaries"), ("craftmetal", "Craftmetal"), ("oil", "Pale Oil"), ("trader", "Merchants"))}
+    D["traders"] = {}                                        # the game's own art if ss-traders.py has cut it, else the small figures from the build
+    for v in {i["shop"]["by"] for i in D["items"] if i["shop"]}:
+        f = next((f for d in (os.path.expanduser("~/.local/share/silksong-map/traders"), f"{art}/traders") if os.path.exists(f := f"{d}/{v}.webp")), None)
+        if f: D["traders"][v] = "data:image/webp;base64," + b64(f)
     D["sheet"] = "data:image/webp;base64," + b64(f"{art}/pieces-hd.webp")
     js = "\n".join([txt(f"{HERE}/vendor/leaflet.js")] + [txt(f"{DATA}/js/{f}.js") for f in ("map", "graph", "rooms")])
     page = txt(f"{HERE}/page.html")
