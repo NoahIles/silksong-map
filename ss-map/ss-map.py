@@ -147,6 +147,11 @@ def route(name, text, node, st, w):
     return {"legs": legs, "notes": notes}
 
 
+# What the route can't say about the last room, read from that scene's collision and cover masks.
+TIPS = {"Flea: The Slab - Bellway": "No wall to break: it's in a hidden room, covered until you're inside. From the station go to the right end "
+        "of the room, climb the narrow shaft up (Cling Grip, Faydown Cloak), then go left."}
+
+
 def descriptions():
     """The game's own words for each item, if the game is installed here (ss-text.py)."""
     try: return json.loads(subprocess.check_output([sys.executable, "-I", f"{HERE}/ss-text.py"]))
@@ -165,7 +170,7 @@ def items():
         k = kind_of(n)
         if not k: continue
         tk = C.taken(n); l = GEO["loc"].get(n)
-        it = {"n": n, "k": k[0], "at": l and l[1:], "scene": l and l[0], "area": area(C.CHECKS[n][0][0]), "req": C.CHECKS[n][0][2], "sure": tk is not None}
+        it = {"n": n, "k": k[0], "at": l and l[1:], "scene": l and l[0], "area": area(C.CHECKS[n][0][0]), "req": C.CHECKS[n][0][2], "sure": tk is not None, "tip": TIPS.get(n)}
         s = subject(n, k[0]); it |= {"item": s, "wiki": wiki(s, k[0]), "desc": None if k[0] == "Boss" else text.get(s)}
         if tk: it |= {"v": "Already taken", "c": "taken"}
         else:

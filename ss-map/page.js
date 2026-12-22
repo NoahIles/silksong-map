@@ -240,6 +240,7 @@
     if (i.wish) box.append(el('p', 'note', `The wish: ${i.wish[0]} (${{ accepted: 'you have accepted it', 'not taken': 'you haven\'t accepted it yet' }[i.wish[1]]})`));
     if (!i.sure) box.append(el('p', 'note warn', 'The save can\'t say whether you already have this.'));
     if (!i.at) box.append(el('p', 'note warn', 'Its place is unknown, so it has no pin.')); else if (PLACE[i.at[2]]) box.append(el('p', 'note warn', PLACE[i.at[2]]));
+    if (i.tip) box.append(el('p', 'note', i.tip));
     if (i.req && !/^(nothing|none)\.?$/i.test(i.req)) box.append(el('p', 'note', `Needed there: ${i.req}`));
     box.append(fix);
     if (!i.route) { if (i.c === 'blocked') box.append(el('p', 'note', 'No route is drawn because the checker finds no way there yet.')); return; }
