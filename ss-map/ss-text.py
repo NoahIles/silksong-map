@@ -11,7 +11,9 @@ KEY = "UKu52ePUBwetZ9wNX88o54dnfKRu0T1l".encode().hex()      # the save's key (s
 GAME = "steamapps/common/Hollow Knight Silksong/Hollow Knight Silksong_Data/resources.assets"
 
 
-OPENSSL = ["openssl"] if shutil.which("openssl") else ["nix", "shell", "nixpkgs#openssl", "-c", "openssl"]  # as ss-save.sh
+def openssl():
+    """Its path, fetched if missing as in ss-save.sh, but looked up once: `nix shell` takes 0.3 s and there are 30 sheets."""
+    return shutil.which("openssl") or subprocess.check_output(["nix", "shell", "nixpkgs#openssl", "-c", "sh", "-c", "command -v openssl"], text=True).strip()
 
 
 def assets():
@@ -24,11 +26,12 @@ def assets():
 
 def sheets(data):
     """A TextAsset is: name length, name, padding to 4, text length, base64 of the encrypted XML."""
+    exe = openssl()
     for m in re.finditer(rb"EN_[A-Za-z_]+", data):
         at = m.start() + (len(m[0]) + 3) // 4 * 4
         if int.from_bytes(data[m.start() - 4:m.start()], "little") != len(m[0]): continue
         raw = base64.b64decode(data[at + 4:at + 4 + int.from_bytes(data[at:at + 4], "little")])
-        yield subprocess.run([*OPENSSL, "enc", "-d", "-aes-256-ecb", "-K", KEY], input=raw, capture_output=True, check=True).stdout.decode()
+        yield subprocess.run([exe, "enc", "-d", "-aes-256-ecb", "-K", KEY], input=raw, capture_output=True, check=True).stdout.decode()
 
 
 def text(s):
