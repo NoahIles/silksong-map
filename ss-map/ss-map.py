@@ -69,6 +69,12 @@ def way_out(p):
             "door": f"doorway, {v}{h}"}.get(side and side[0], "exit")
 
 
+# How to cross a room whose way on is hidden: (node it is entered at, node it is left from), read from the scene's collision and cover masks.
+HOW = {("far-fields/far-fields-bellway#bellway", "far-fields/far-fields-bellway#right-exit-area"):
+       "The way right is hidden under the floor. Drop into the open pit right of the Bellway platform and go right through the bells, under the ledge. "
+       "Break the blast rock in the floor with a downward attack, float up the shaft on its wind, cross right over the thorns on the platforms, then drop down the next shaft to the exit."}
+
+
 def steps_of(nodes, final, item):
     """Turns a node path into numbered steps: go (a door), ride, fight, get."""
     rooms = []                                              # [(room id, [clauses], [raw requirements])]
@@ -98,7 +104,7 @@ def steps_of(nodes, final, item):
             if s and ((bid and C.done(s, bid)) or (flag and C.g(flag))): continue     # already open
             out.append({"t": "use", "text": f"Use {key} on the lock", "scene": scene, "area": area(r["id"]), "at": at or None})
         fights(r)
-        base = {"scene": scene, "room": G["rooms"][r["id"]], "area": area(r["id"]), "in": prev_in, "uses": sorted(set(r["uses"]))[:3]}
+        base = {"scene": scene, "room": G["rooms"][r["id"]], "area": area(r["id"]), "in": prev_in, "uses": sorted(set(r["uses"]))[:3], "how": HOW.get((r["first"], r["last"]))}
         prev_in = None
         if nx is None:
             l = GEO["loc"].get(item)

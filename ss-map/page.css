@@ -79,7 +79,7 @@ summary { padding: 2px 16px 6px; cursor: pointer; color: var(--dim); font-size: 
 .verdict { display: flex; gap: 8px; align-items: center; color: var(--c); font-weight: 600; } .note { color: var(--dim); font-size: 13.5px; margin: 6px 0; } .warn { color: var(--tricky); } .note a { color: var(--after); }
 #detail h3 { font-size: 14.5px; margin: 18px 0 4px; color: var(--l); } ol { list-style: none; margin: 0; padding: 0; }
 #detail li { display: flex; gap: 11px; padding: 7px 6px; border-radius: 6px; cursor: pointer; align-items: flex-start; } #detail li:hover { background: #1f222b; }
-#detail li .step { flex: none; min-width: 26px; padding: 0 3px; height: 26px; font-size: 13px; line-height: 22px; box-shadow: none; } #detail li small { display: block; color: var(--dim); font-size: 12.5px; }
+#detail li .step { flex: none; min-width: 26px; padding: 0 3px; height: 26px; font-size: 13px; line-height: 22px; box-shadow: none; } #detail li small { display: block; color: var(--dim); font-size: 12.5px; } #detail li small.how { color: inherit; margin: 2px 0; }
 #detail li details summary { padding: 0; font-size: 12.5px; } #detail li details { color: var(--dim); font-size: 12.5px; overflow-wrap: anywhere; }
 #legend { position: absolute; z-index: 900; left: 420px; bottom: 14px; display: none; gap: 8px 20px; flex-wrap: wrap; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 8px 14px; font-size: 13px; color: var(--dim); max-width: calc(100vw - 850px); }
 .routing #legend { display: flex; } #legend span { display: flex; align-items: center; gap: 8px; } #legend svg { width: 34px; height: 12px; }

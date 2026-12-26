@@ -279,6 +279,7 @@
         const li2 = el('li'), t = el('div'); li2.tabIndex = 0;
         t.append(el('span', '', { fight: 'Beat ', get: 'Pick up ' }[s.t] ? { fight: 'Beat ', get: /^Boss: /.test(s.text) ? 'Beat ' : i.shop && s.text === i.n ? 'Buy ' : 'Get ' }[s.t] + s.text.replace(/^Boss: /, '') : s.text));
         t.append(el('small', '', (s.room || s.area) + (s.next ? `, into ${s.next}` : '') + (s.t === 'fight' && s.elsewhere ? ' (not on this path, but it has to be beaten)' : '') + (s.at ? s.at[2] === 'exact' ? '' : ' (place not exact)' : ' (place unknown)')));
+        if (s.how) t.append(el('small', 'how', s.how));
         if (s.uses && s.uses.length) { const d = el('details'); d.append(el('summary', '', 'What this room asks'), el('div', '', s.uses.join(' · '))); d.onclick = (e) => e.stopPropagation(); t.append(d); }
         li2.append(badge(s, false), t);
         li2.onclick = () => { const b = badges.find((q) => q.s === s); if (!b) return; map.setView(pt(b.spot[0], b.spot[1]), Math.max(map.getZoom(), 2.5), { animate: false }); if (!phone.matches) map.panBy([0, 0]); b.e.classList.add('flash'); };

@@ -93,6 +93,12 @@ def verdicts():
     shut, seen = rooms(), rooms("Bone_East_10_Church")
     check("church never entered: route goes in from below", shut == ("reach", ["Bellway_03", "Bone_East_09b", "Bone_East_10_Church"]), shut)
     check("church entered before: route may use its gate", "Bone_East_10" in seen[1], seen)
+    # The way right from the Far Fields Bellway is under its floor: a route that takes it has to say so
+    def how(bench):
+        i = items(save(respawnScene=bench, UnlockedDocksStation=True, UnlockedBoneforestEastStation=True))[flea]
+        return [s.get("how") or "" for l in i["route"]["legs"] for s in l["steps"] if s["scene"] == "Bellway_03"]
+    for bench in ("Bellway_03", "Room_Forge"):
+        got = how(bench); check(f"hidden way right of the Far Fields Bellway explained, from {bench}", any("pit" in h for h in got), got)
     return failed
 
 
