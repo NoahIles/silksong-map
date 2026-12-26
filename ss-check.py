@@ -342,10 +342,22 @@ for n, c in CHECKS.items():
     if n.startswith("Boss: "): BOSSROOM.setdefault(c[0][0].split("#")[0], []).append((n, taken(n)))
 
 
+SCENE = {c[0].split("#")[0]: G["locations"][n]["scene"] for n, v in CHECKS.items() if "scene" in G["locations"].get(n, {}) for c in v}  # ss-map.py adds the rest
+
+
+def shut(a, b, events):
+    """Does this way from a to b need something done inside b's room (a switch, a wall broken from there), and the save has never been in it?"""
+    here, there = a.split("#")[0], b.split("#")[0]
+    return here != there and there in SCENE and SCENE[there].lower() not in SEEN and any(e in EVENT and EVENT[e][2].split("#")[0] == there for e in events)
+
+
+SEEN = {s.lower() for s in P["scenesVisited"]}
+
+
 def walk(node, st, w, start=None):
     """[(node, clause used to get there or None)] from `start` nodes (default: the last bench; the game's start if the logic has no room for it)."""
     _, got, items = st
-    ok = lambda cl: next((c for c in cl if c[0] <= got and c[1] <= items), None)
+    ok = lambda a, b, cl: next((c for c in cl if c[0] <= got and c[1] <= items and not shut(a, b, c[0])), None)
     if start is None:
         here = {c[0].split("#")[0] for n, v in CHECKS.items() if G["locations"].get(n, {}).get("scene") == P["respawnScene"] for c in v}
         start = [n for n in st[0] if n.split("#")[0] in here]
@@ -354,7 +366,7 @@ def walk(node, st, w, start=None):
     while q and node not in came:
         n = q.popleft()
         for b, cl in w.edges.get(n, ()):
-            c = b not in came and ok(cl)
+            c = b not in came and ok(n, b, cl)
             if c: came[b] = (n, c); q.append(b)
     if node not in came: came = st[0]
     out, n = [], node

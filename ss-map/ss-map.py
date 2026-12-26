@@ -13,6 +13,7 @@ spec = importlib.util.spec_from_file_location("sscheck", f"{HERE}/../ss-check.py
 DATA = os.environ["SSMAP_DATA"]                              # art, room outlines and js traced from the game: built by package.nix, never committed
 GEO = json.load(gzip.open(f"{DATA}/geo.json.gz"))
 G, P = C.G, C.P
+C.SCENE.update({r: s for r, s in GEO["rooms"].items() if s})
 
 KINDS = [  # kind, icon (file in art/pins), shown at first, name pattern
  ("Silk Heart", "Silk Hearts", 1, r"Silk Heart$"), ("Mask Shard", "Mask Shards", 1, r"Mask Shard"), ("Spool Fragment", "Spool Fragments", 1, r"Spool Fragment"),

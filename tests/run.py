@@ -85,6 +85,14 @@ def verdicts():
     at["sceneData"]["persistentBools"]["serializedList"] = [{"SceneName": "Coral_32", "ID": "Coral Crust Wall Tall", "Value": True}]
     broken = up(at)
     check("one-way wall broken: route goes up", step in broken, broken)
+    # The gate into Pilgrim's Rest Church opens with a switch inside: no way in there for a save that was never in the church
+    flea = "Far Fields - Pilgrim's Rest Church - Flea"
+    def rooms(*seen):
+        i = items(save(respawnScene="Bellway_03", UnlockedBoneforestEastStation=True, scenesVisited=["Tut_01", "Bonetown", "Bellway_03", *seen]))[flea]
+        return i["c"], [s["scene"] for l in i["route"]["legs"] for s in l["steps"]]
+    shut, seen = rooms(), rooms("Bone_East_10_Church")
+    check("church never entered: route goes in from below", shut == ("reach", ["Bellway_03", "Bone_East_09b", "Bone_East_10_Church"]), shut)
+    check("church entered before: route may use its gate", "Bone_East_10" in seen[1], seen)
     return failed
 
 
