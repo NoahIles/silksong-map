@@ -19,7 +19,7 @@ button, input { font: inherit; color: inherit; }
 #list header { padding: 14px 16px 6px; position: relative; } #fold { display: none; }
 #tuck { position: absolute; z-index: 1; top: 12px; right: 12px; width: 32px; height: 32px; padding: 0; background: none; border: 1px solid var(--line); border-radius: 6px; cursor: pointer; color: var(--dim); font-size: 16px; line-height: 1; }
 #tuck::after { content: "\2196"; } #tuck:hover { background: #23262f; color: #fff; }
-#untuck[hidden] { display: none; } .tucked #list { display: none; } #untuck { position: absolute; z-index: 1000; top: 10px; left: 10px; background: var(--panel); color: var(--text); padding: 8px 14px; font-family: Cinzel, serif; font-weight: 600; }
+.chip[hidden] { display: none; } .tucked #list { display: none; } #untuck { position: absolute; z-index: 1000; top: 10px; left: 10px; background: var(--panel); color: var(--text); padding: 8px 14px; font-family: Cinzel, serif; font-weight: 600; }
 #more { position: absolute; z-index: 1001; top: 14px; right: 14px; width: 340px; max-width: calc(100vw - 28px); max-height: calc(100dvh - 28px); overflow-y: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
 #more:not([open]) { width: auto; } #more > summary { list-style: none; display: flex; align-items: center; justify-content: center; width: 40px; height: 40px; padding: 0; color: var(--text); } #more > summary::-webkit-details-marker { display: none; }
 #more[open] > summary { color: var(--after); } #more > summary:hover { background: #23262f; }

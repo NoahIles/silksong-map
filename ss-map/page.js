@@ -308,16 +308,17 @@
     box.scrollTop = keep; const cur = box.querySelector('.on'); if (cur) cur.scrollIntoView({ block: 'nearest' });
   }
   const chip = (key, html, pressed, click) => { const b = el('button', 'chip'); b.dataset.key = key; b.innerHTML = html; b.setAttribute('aria-pressed', pressed); b.onclick = () => { const p = b.getAttribute('aria-pressed') !== 'true'; b.setAttribute('aria-pressed', p); click(p); }; return b; };
-  const flip = (set, k) => (p) => { p ? set.add(k) : set.delete(k); drawPins(); rows(); };
+  const flip = (set, k) => (p) => { p ? set.add(k) : set.delete(k); drawPins(); rows(); count(); };
+  const count = () => { for (const b of $('#kinds').children) { const n = D.items.filter((i) => i.k === b.dataset.key && on.v.has(i.c)).length; b.querySelector('span').textContent = n; b.hidden = !n; } };   // what the verdict chips let through
   for (const c of Object.keys(VERDICT)) { const b = chip(c, `<i class="g"></i>${VERDICT[c][0].replace('another', 'a')}`, on.v.has(c), flip(on.v, c)); b.classList.add(`c-${c}`); $('#verdicts').append(b); }
-  for (const [k, ic] of D.kinds) $('#kinds').append(chip(k, `<img alt="" src="${D.icons[ic]}">${k} ${D.items.filter((i) => i.k === k && i.c !== 'taken').length}`, on.k.has(k), flip(on.k, k)));
+  for (const [k, ic] of D.kinds) $('#kinds').append(chip(k, `<img alt="" src="${D.icons[ic]}">${k} <span></span>`, on.k.has(k), flip(on.k, k)));
   $('#layers').append(chip('spots', 'Benches and stations', false, (p) => p ? spots.addTo(map) : spots.remove()), chip('areas', 'Area names', true, (p) => { map.getPane('area').style.display = p ? '' : 'none'; }),
     chip('unmapped', 'Rooms not mapped yet', true, (p) => { showAll = p; base.redraw(); }));
   $('#q').oninput = (e) => { query = e.target.value.trim().toLowerCase(); drawPins(); rows(); };
   $('#fold').onclick = () => $('#list').classList.toggle('folded');
   const tuck = (t) => { document.body.classList.toggle('tucked', t); $('#untuck').hidden = !t; };
   $('#tuck').onclick = () => tuck(true); $('#untuck').onclick = () => tuck(false);
-  const toggles = () => [...document.querySelectorAll('#kinds .chip, #layers .chip')], any = () => toggles().some((b) => b.getAttribute('aria-pressed') === 'true');
+  const toggles = () => [...document.querySelectorAll('#kinds .chip, #layers .chip')], any = () => toggles().some((b) => !b.hidden && b.getAttribute('aria-pressed') === 'true');
   const label = () => { $('#all').textContent = any() ? 'Hide all kinds and layers' : 'Show all kinds and layers'; };
   $('#all').onclick = () => { const want = !any(); for (const b of toggles()) if ((b.getAttribute('aria-pressed') === 'true') !== want) b.click(); label(); };
   $('#more').addEventListener('click', label);   // after a chip's own handler, so the label follows single clicks too
@@ -337,7 +338,7 @@
   fit(L.latLngBounds([pt(280, 200), pt(2420, 1950)]), 1);
   for (const b of filters) if (kept[b.dataset.key] !== undefined && String(kept[b.dataset.key]) !== b.getAttribute('aria-pressed')) b.click();
   for (const b of filters) b.addEventListener('click', () => { kept[b.dataset.key] = b.getAttribute('aria-pressed') === 'true'; try { localStorage.setItem(KEPT, JSON.stringify(kept)); } catch { /* not kept */ } });
-  drawPins(); rows();
+  drawPins(); rows(); count();
   const want = decodeURIComponent(location.hash.slice(1)).toLowerCase(), first = want && (D.items.find((i) => i.n.toLowerCase() === want) || D.items.find((i) => i.c !== 'taken' && (i.n + ' ' + i.scene).toLowerCase().includes(want)));
   if (phone.matches && first) $('#list').classList.add('folded');
   if (first) pick(first);
