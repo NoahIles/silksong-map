@@ -219,6 +219,18 @@ def selftest():
     print(f"{sum(n for n, _ in pts.values()):g}% of 100% has a pin"); sys.exit(any(n != w for n, w in pts.values()))
 
 
+# Where the Flea Caravan is by the save's CaravanTroupeLocation, from the conditions on the map's own caravan pins (pharloom-calculator js/map.js).
+CARAVAN = [("Bone_10_left", "The Marrow"), ("Greymoor_08", "Greymoor"), ("Coral_Judge_Arena", "Blasted Steps"), ("Aqueduct_05", "Fleatopia")]
+
+
+def caravan():
+    """{at, area}, or None until the player has met it."""
+    n = P.get("CaravanTroupeLocation", 0)
+    if not P.get("SeenFleaCaravan") or not 0 <= n < len(CARAVAN): return None
+    scene, name = CARAVAN[n]
+    return next(({"at": p[1:3], "area": name} for p in GEO["pins"] if p[0] == "caravan" and p[3] == scene), None)
+
+
 def data():
     its = items()
     sv = C.S; first = lambda k, d=None: P.get(k, d)
@@ -234,7 +246,7 @@ def data():
                      "hearts": P["silkRegenMax"], "needle": P["nailUpgrades"], "rosaries": first("geo", 0), "missing": C.MISSING, "bench": {"scene": P["respawnScene"], "at": bench, "name": next((G["rooms"][r] for r, s in GEO["rooms"].items() if s == P["respawnScene"]), P["respawnScene"])}},
             "game": {"act": C.ACT, "mapped": P.get("scenesMapped") or [], "mappedRead": True, "visited": P["scenesVisited"], "quill": bool(P.get("hasQuill")), "mapAll": bool(P.get("mapAllRooms")), "maps": maps,
                      "pd": {k: v for k, v in P.items() if k in VARS and k not in ("CurrentCrestID", "MazeEntranceScene")}},
-            "kinds": [k[:3] for k in KINDS], "items": its, "labels": {a: [mid([p[0] for p in v]), mid([p[1] for p in v])] for a, v in labels.items() if len(v) > 2},
+            "caravan": caravan(), "kinds": [k[:3] for k in KINDS], "items": its, "labels": {a: [mid([p[0] for p in v]), mid([p[1] for p in v])] for a, v in labels.items() if len(v) > 2},
             "pins": [p for p in GEO["pins"] if p[0] in ("bench", "bellway", "ventrica")], "boxes": {k: v for k, v in GEO["boxes"].items() if k.lower() in used},
             "masks": {k: v for k, v in GEO["masks"].items() if k in used}}
 
@@ -251,6 +263,7 @@ if __name__ == "__main__":
     art = f"{DATA}/art"
     D["icons"] = {k[1]: "data:image/png;base64," + b64(f"{art}/pins/{k[1]}.png") for k in KINDS} | {k: "data:image/png;base64," + b64(f"{art}/pins/{f}.png") for k, f in
                   (("bench", "Benches"), ("bellway", "Bellways"), ("ventrica", "Ventrica"), ("Architect's Melody", "Architect Melody"), ("Vaultkeeper's Melody", "Vaultkeeper Melody"), ("rosaries", "Rosaries"), ("craftmetal", "Craftmetal"), ("oil", "Pale Oil"), ("trader", "Merchants"))}
+    D["icons"]["caravan"] = "data:image/webp;base64," + b64(f"{art}/fleamaster.webp")
     D["traders"] = {}                                        # the game's own art if ss-traders.py has cut it, else the small figures from the build
     for v in {i["shop"]["by"] for i in D["items"] if i["shop"]}:
         f = next((f for d in (os.path.expanduser("~/.local/share/silksong-map/traders"), f"{art}/traders") if os.path.exists(f := f"{d}/{v}.webp")), None)

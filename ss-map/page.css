@@ -66,6 +66,8 @@ summary { padding: 2px 16px 6px; cursor: pointer; color: var(--dim); font-size: 
 .pin.approx { border-style: dashed; } .pin.c-taken { opacity: .45; } .pin.c-blocked img { filter: grayscale(1) brightness(.85); }
 .routing .pin:not(.on):not(:hover) { opacity: .28; }
 .spot img { width: 22px; height: 22px; opacity: .85; display: block; } .routing .spot { opacity: .5; }
+.caravan { width: 48px; height: 48px; position: relative; border-radius: 50%; background: radial-gradient(circle at 50% 35%, #3f6d8c, #14222e); border: 3px solid var(--goal); box-shadow: 0 0 0 1.5px #000, 0 0 12px rgba(255, 215, 106, .55), 0 2px 6px #000; transition: transform .12s; }
+.caravan:hover { transform: scale(1.15); } .caravan img { width: 100%; height: 100%; display: block; object-fit: contain; padding: 3px; border-radius: 50%; } .caravan::after { content: ''; position: absolute; left: 50%; top: 100%; translate: -50% 2px; border: 7px solid transparent; border-top: 11px solid var(--goal); border-bottom: 0; filter: drop-shadow(0 1px 1px #000); } .routing .caravan:not(:hover) { opacity: .5; }
 .area { color: #f3ead2; font-size: 15px; letter-spacing: .05em; white-space: nowrap; text-shadow: 0 0 4px #000, 0 0 4px #000, 0 0 8px #000; transform: translate(-50%, -50%); width: max-content; pointer-events: none; }
 .routing .area { opacity: .55; }
 .step { min-width: 28px; height: 28px; width: max-content; padding: 0 6px; border-radius: 14px; white-space: nowrap; background: var(--l); color: #14060a; border: 2px solid #fff; font: 700 14px/24px system-ui, sans-serif; text-align: center; box-shadow: 0 0 0 1.5px #000, 0 2px 6px #000; cursor: pointer; }

@@ -31,6 +31,12 @@ def items(s):
     return {i["n"]: i for i in json.loads(r.stdout)["items"]}
 
 
+def caravan(**pd):
+    r = subprocess.run([sys.executable, "-I", f"{ROOT}/ss-map/ss-map.py", "--json"], input=json.dumps(save(**pd)), capture_output=True, text=True)
+    if r.returncode: sys.exit(r.stderr)
+    return json.loads(r.stdout).get("caravan")
+
+
 def verdicts():
     failed = []
     def check(name, ok, got):
@@ -99,6 +105,10 @@ def verdicts():
         return [s.get("how") or "" for l in i["route"]["legs"] for s in l["steps"] if s["scene"] == "Bellway_03"]
     for bench in ("Bellway_03", "Room_Forge"):
         got = how(bench); check(f"hidden way right of the Far Fields Bellway explained, from {bench}", any("pit" in h for h in got), got)
+    # The Flea Caravan's pin follows the save, and isn't shown before the player has met it
+    check("caravan not met: no pin", caravan(CaravanTroupeLocation=0) is None, caravan(CaravanTroupeLocation=0))
+    for n, area in enumerate(("The Marrow", "Greymoor", "Blasted Steps", "Fleatopia")):
+        got = caravan(SeenFleaCaravan=True, CaravanTroupeLocation=n); check(f"caravan at {area}", got and got["area"] == area and len(got["at"]) == 2, got)
     return failed
 
 
@@ -117,7 +127,7 @@ def page(chromium, out):
     """A save file in the game's format, through ss-map.sh, then the page clicked through."""
     os.makedirs(out, exist_ok=True)
     s = save(tools=("Compass", "Straight Pin", "Shakra Ring", "Sting Shard", "Curve Claws", "Lava Charm", "Bell Bind", "Poison Pouch"),
-             bag={"Tool Metal": 1}, **{k: True for k in ("bellShrineBoneForest", "bellShrineWilds", "defeatedBellBeast", "defeatedLace1", "PurchasedForgeToolKit", *BOUGHT,
+             bag={"Tool Metal": 1}, SeenFleaCaravan=True, CaravanTroupeLocation=2, **{k: True for k in ("bellShrineBoneForest", "bellShrineWilds", "defeatedBellBeast", "defeatedLace1", "PurchasedForgeToolKit", *BOUGHT,
                  "MerchantEnclaveShellFragment", "MerchantEnclaveSpoolPiece", "PurchasedBelltownSpoolSegment", "purchasedGrindleSpoolPiece", "purchasedGrindleToolKit", "wardBossDefeated", "PurchasedArchitectToolKit")})
     hexkey = KEY.encode().hex()
     body = subprocess.run(["openssl", "enc", "-aes-256-ecb", "-K", hexkey], input=json.dumps(s).encode(), capture_output=True, check=True).stdout

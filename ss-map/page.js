@@ -47,7 +47,7 @@
 
   const names = Object.entries(D.labels).map(([name, [x, y]]) => { const e = el('div', 'area', name); L.marker(pt(x, y), { pane: 'area', interactive: false, icon: L.divIcon({ className: '', html: e, iconSize: [0, 0] }) }).addTo(map); return { e, x, y }; });
   function placeNames() {   // moved up or down off the pins and each other; left out where nothing is free
-    const taken = [...document.querySelectorAll('.pin, .here')].map((e) => e.getBoundingClientRect());
+    const taken = [...document.querySelectorAll('.pin, .here, .caravan')].map((e) => e.getBoundingClientRect());
     for (const n of names) { n.e.style.visibility = ''; n.e.style.marginTop = 0; }
     for (const n of names) {
       const r = n.e.getBoundingClientRect();
@@ -57,6 +57,8 @@
     }
   }
   const spots = L.layerGroup(D.pins.map(([k, x, y]) => L.marker(pt(x, y), { zIndexOffset: -500, icon: L.divIcon({ className: 'spot', iconSize: [22, 22], html: `<img alt="" src="${D.icons[k]}">` }) }).bindTooltip({ bench: 'Bench', bellway: 'Bellway', ventrica: 'Ventrica' }[k])));
+  const caravan = D.caravan && L.marker(pt(...D.caravan.at), { zIndexOffset: 500, riseOnHover: true, keyboard: false, icon: L.divIcon({ className: '', iconSize: [48, 48], iconAnchor: [24, 80], html: `<div class="caravan"><img alt="Flea Caravan" src="${D.icons.caravan}"></div>` }) })
+    .bindTooltip(`<b>Flea Caravan</b><span>Now at ${D.caravan.area}</span>`, { direction: 'top', offset: [0, -80] }).addTo(map);   // held above its place, clear of the pins there
   const bench = D.save.bench;
   if (bench.at) L.marker(pt(bench.at[0], bench.at[1]), { pane: 'line', interactive: false, icon: L.divIcon({ className: '', iconSize: [0, 0], html: `<div class="here">${phone.matches ? 'Bench' : 'Your last bench'}</div>` }) }).addTo(map);
 
@@ -314,6 +316,7 @@
   for (const [k, ic] of D.kinds) $('#kinds').append(chip(k, `<img alt="" src="${D.icons[ic]}">${k} <span></span>`, on.k.has(k), flip(on.k, k)));
   $('#layers').append(chip('spots', 'Benches and stations', false, (p) => p ? spots.addTo(map) : spots.remove()), chip('areas', 'Area names', true, (p) => { map.getPane('area').style.display = p ? '' : 'none'; }),
     chip('unmapped', 'Rooms not mapped yet', true, (p) => { showAll = p; base.redraw(); }));
+  if (caravan) $('#layers').prepend(chip('caravan', `<img alt="" src="${D.icons.caravan}">Flea Caravan`, true, (p) => { p ? caravan.addTo(map) : caravan.remove(); placeNames(); }));
   $('#q').oninput = (e) => { query = e.target.value.trim().toLowerCase(); drawPins(); rows(); };
   $('#fold').onclick = () => $('#list').classList.toggle('folded');
   const tuck = (t) => { document.body.classList.toggle('tucked', t); $('#untuck').hidden = !t; };

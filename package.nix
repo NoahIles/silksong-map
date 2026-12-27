@@ -46,6 +46,7 @@
       mottled-skarr:ant-merchant pebb:bb-shopkeep plinney:pinsmith twelfth-architect:architect; do
       cp ${pharloom}/assets/map/people/''${t#*:}.webp $out/art/traders/''${t%:*}.webp
     done
+    cp ${pharloom}/assets/map/people/fleamaster.webp $out/art/
     cp ${pharloom}/js/{map,graph,rooms}.js $out/js/
     python3 -I ${./ss-map/ss-map-build.py} ${randomizer}/APWorld/silksong/tracker \
       ${randomizer}/APWorld/silksong/room_graph_data.json ${pharloom} $out/geo.json.gz
