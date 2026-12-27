@@ -109,6 +109,15 @@ def verdicts():
     check("caravan not met: no pin", caravan(CaravanTroupeLocation=0) is None, caravan(CaravanTroupeLocation=0))
     for n, area in enumerate(("The Marrow", "Greymoor", "Blasted Steps", "Fleatopia")):
         got = caravan(SeenFleaCaravan=True, CaravanTroupeLocation=n); check(f"caravan at {area}", got and got["area"] == area and len(got["at"]) == 2, got)
+    # The parts of Silk and Soul are shown while the wish is on, by what the bag holds
+    souls = ("Seeker's Soul", "Hermit's Soul", "Maiden's Soul")
+    def wish(done): return {"QuestCompletionData": {"savedData": [{"Name": "Soul Snare", "Data": {"IsAccepted": True, "IsCompleted": done}}]}}
+    check("wish not met: no souls, Snare Setter is a tool", not any(n in stays for n in souls) and stays["Snare Setter"]["k"] == "Tool", stays["Snare Setter"]["k"])
+    for name, its in (("accepted", items(save(**wish(False), bag={"Snare Soul Swamp Bug": 1}))), ("a soul in the bag, not accepted", items(save(bag={"Snare Soul Swamp Bug": 1})))):
+        check(f"wish {name}: four quest items", sorted(n for n, i in its.items() if i["k"] == "Quest item") == sorted((*souls, "Snare Setter")), name)
+        expect(f"wish {name}", its, "Seeker's Soul", "taken"); expect(f"wish {name}", its, "Hermit's Soul", "reach", "Belltown_basement_03"); expect(f"wish {name}", its, "Maiden's Soul", "reach", "Bonetown")
+    over = items(save(**wish(True)))
+    check("wish done: souls gone, Snare Setter taken", not any(n in over for n in souls) and over["Snare Setter"]["c"] == "taken", over["Snare Setter"]["c"])
     return failed
 
 
@@ -127,7 +136,7 @@ def page(chromium, out):
     """A save file in the game's format, through ss-map.sh, then the page clicked through."""
     os.makedirs(out, exist_ok=True)
     s = save(tools=("Compass", "Straight Pin", "Shakra Ring", "Sting Shard", "Curve Claws", "Lava Charm", "Bell Bind", "Poison Pouch"),
-             bag={"Tool Metal": 1}, SeenFleaCaravan=True, CaravanTroupeLocation=2, **{k: True for k in ("bellShrineBoneForest", "bellShrineWilds", "defeatedBellBeast", "defeatedLace1", "PurchasedForgeToolKit", *BOUGHT,
+             bag={"Tool Metal": 1, "Snare Soul Swamp Bug": 1}, SeenFleaCaravan=True, CaravanTroupeLocation=2, **{k: True for k in ("bellShrineBoneForest", "bellShrineWilds", "defeatedBellBeast", "defeatedLace1", "PurchasedForgeToolKit", *BOUGHT,
                  "MerchantEnclaveShellFragment", "MerchantEnclaveSpoolPiece", "PurchasedBelltownSpoolSegment", "purchasedGrindleSpoolPiece", "purchasedGrindleToolKit", "wardBossDefeated", "PurchasedArchitectToolKit")})
     hexkey = KEY.encode().hex()
     body = subprocess.run(["openssl", "enc", "-aes-256-ecb", "-K", hexkey], input=json.dumps(s).encode(), capture_output=True, check=True).stdout

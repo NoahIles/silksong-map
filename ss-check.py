@@ -18,7 +18,11 @@ G["checks"] += [
  *[[n, "weavenest-atla/weavenest-atla-eva#eva-pod", {"raw": f"Talk to Eva with {k} open crest slots, not counting the Hunter's once it is upgraded", "dnf": [[f"received:{k} crest slots"]]}]
    for n, k in (("Yellow Vesticrest", 12), ("Blue Vesticrest", 20), ("Evolved Hunter Crest", 27), ("Sylphsong", 32))],  # Eva's thresholds, from the randomizer's eva.py
  ["Hunter's Heart", "far-fields/memory-karmelita#arena", {"raw": "Beat Skarrsinger Karmelita", "dnf": [["event:mapper/26dd56dc-f3c6-4c9e-a181-6ee04d115736", "state:act-3"]]}],
- ["Pollen Heart", "grand-gate/nyleth-fight#room", {"raw": "Beat Nyleth", "dnf": [["event:mapper/aaa5b6fd-8789-470e-8c34-46fa8674a4ce", "state:act-3"]]}]]
+ ["Pollen Heart", "grand-gate/nyleth-fight#room", {"raw": "Beat Nyleth", "dnf": [["event:mapper/aaa5b6fd-8789-470e-8c34-46fa8674a4ce", "state:act-3"]]}],
+ # Parts of the wish Silk and Soul: the scenes whose objects give them (game files, 1.1.33502). The two bugs only give theirs once the wish is accepted, which the page says.
+ ["Seeker's Soul", "bilewater/bilewater-arena-shack#room", {"raw": "", "dnf": [[]]}],
+ ["Hermit's Soul", "bellhart/bellhart-lower#hermit", {"raw": "Silk and Soul accepted", "dnf": [[]]}],
+ ["Maiden's Soul", "bone-bottom/bone-bottom-town#ground-level", {"raw": "Silk and Soul accepted", "dnf": [[]]}]]
 for c in G["checks"]:
     if c[0] == "Everbloom": c[2]["raw"] = "Act 3, Silk Soar and three of the four Old Hearts"
     if c[0] == "Bone Bottom - Spool Fragment": c[2] = {"raw": "Act 3", "dnf": [["state:act-3"]]}  # Noah, 2026-12-22; no such gate found in the scene files
@@ -91,6 +95,9 @@ HAVE.update({n: a in TOOLS for n, a in TOOL.items()})
 HAVE.update({n: any(t.startswith("WebShot") for t in TOOLS) for n in TOOL if n.startswith("Silkshot")})       # one ruined tool, three ways to repair it
 HAVE["Druid's Eye"] |= "Mosscreep Tool 2" in TOOLS                                                             # replaced by its upgrade
 HAVE.update({f"Pinmaster Plinney: {n} Needle": P.get("nailUpgrades", 0) > i for i, n in enumerate(("Sharpened", "Shining", "Hivesteel", "Pale Steel"))})
+# Handed in with the wish, so a finished wish means they were had
+HAVE.update({n: "Soul Snare" in QUESTS or BAG.get(a, 0) > 0 for n, a in (("Seeker's Soul", "Snare Soul Swamp Bug"), ("Hermit's Soul", "Snare Soul Bell Hermit"), ("Maiden's Soul", "Snare Soul Churchkeeper"))})
+HAVE["Snare Setter"] |= "Soul Snare" in QUESTS
 # Crest slots as Eva counts them (CountCrestUnlockPoints in the game's code): slots open from the start, and those opened since.
 LOCKED = {"Reaper": (7, (2, 3, 5)), "Wanderer": (7, (2, 3, 4)), "Warrior": (5, (3, 4)), "Witch": (6, (2, 3, 4)), "Toolmaster": (7, (3, 4, 5, 6)), "Spell": (5, (3, 4)),
           "Hunter": (7, (4, 5, 6)), "Seafarer": (7, (2, 3, 4))}

@@ -64,6 +64,8 @@ def main(ap, graph, pc, out):
 
     for p in P.values(): p.append(side[p[0].lower(), re.sub(r"\d.*", "", p[1])])   # how many exits on that side
     pos = next(ast.literal_eval(n.value) for n in ast.parse(rd(f"{ap}/location_positions.py")).body if isinstance(n, ast.Assign))
+    pos = [*pos, *({"name": n, "scene": s, "x": x, "y": y} for n, s, x, y in (   # not in the randomizer: read from the game's scenes (1.1.33502)
+        ("Seeker's Soul", "Shadow_Bilehaven_Room", 26.1, 6.5), ("Hermit's Soul", "Belltown_basement_03", 94.7, 103.9), ("Maiden's Soul", "Bonetown", 72, 8.3)))]
     loc = {}
     for p in pos:
         if p["name"] in loc: continue

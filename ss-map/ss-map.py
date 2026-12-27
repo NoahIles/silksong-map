@@ -16,6 +16,7 @@ G, P = C.G, C.P
 C.SCENE.update({r: s for r, s in GEO["rooms"].items() if s})
 
 KINDS = [  # kind, icon (file in art/pins), shown at first, name pattern
+ ("Quest item", "Wish", 1, r"^(Seeker|Hermit|Maiden)'s Soul$"),
  ("Silk Heart", "Silk Hearts", 1, r"Silk Heart$"), ("Mask Shard", "Mask Shards", 1, r"Mask Shard"), ("Spool Fragment", "Spool Fragments", 1, r"Spool Fragment"),
  ("Melody", "Conductor Melody", 1, r"Melody$"), ("Memory Locket", "Memory Lockets", 1, r"Memory Locket"), ("Crest", "Crests", 1, r"^Crest: "),
  ("Kit or pouch", "Tool Pouch", 1, r"Crafting Kit|Tools? Pouch"), ("Pale Oil", "Pale Oil", 1, r"Pale Oil"),
@@ -159,6 +160,16 @@ TIPS = {"Flea: The Slab - Bellway": "No wall to break: it's in a hidden room, co
         "of the room, climb the narrow shaft up (Cling Grip, Faydown Cloak), then go left."}
 
 
+TIPS |= {"Seeker's Soul": "Lying in the shack left of Groal the Great's arena in Bilewater.",
+         "Hermit's Soul": "Given by the Bell Hermit, in the tunnels under Bellhart, once you have accepted the wish.",
+         "Maiden's Soul": "Given by the Chapel Maid, at the left of Bone Bottom, once you have accepted the wish.",
+         "Snare Setter": "The Weaver tool the Caretaker needs as the base of the trap."}
+
+# ponytail: the one wish whose parts are pinned; make it a list when another needs it.
+QUEST = {"name": "Silk and Soul", "asks": "Bring these four to the Caretaker of Songclave.", "parts": ["Seeker's Soul", "Hermit's Soul", "Maiden's Soul", "Snare Setter"], "accepted": "Soul Snare" in C.ACCEPTED}
+QUEST["on"] = "Soul Snare" not in C.QUESTS and (QUEST["accepted"] or any(C.HAVE[n] for n in QUEST["parts"][:3]))   # a soul in the bag counts: the save may be older than the wish
+
+
 # What the game calls a ware in its shop table, where that isn't a tool.
 WARE = {"INV_NAME_CREST_SOCKET": "Memory Locket", "SHOP_SHELLFRAG_NAME": "Mask Shard", "SHOP_SPOOL_SEGMENT_NAME": "Spool Fragment", "INV_NAME_TOOL_METAL": "Craftmetal",
         "INV_NAME_TOKEN_FAITH": "Simple Key", "INV_MSG_TOOLKIT": "Crafting Kit", "INV_NAME_TOOLPOUCH": "Tool Pouch", "INV_NAME_WARD_KEY": "White Key",
@@ -192,7 +203,8 @@ def items():
     G["locations"]["Flea: Memorium - Huge Flea"]["flag"] = "tamedGiantFlea"
     for n in sorted(C.CHECKS):
         k = kind_of(n)
-        if not k: continue
+        if not k or (k[0] == "Quest item" and not QUEST["on"]): continue
+        if QUEST["on"] and n in QUEST["parts"]: k = KINDS[0]
         tk = C.taken(n); l = GEO["loc"].get(n)
         it = {"n": n, "k": k[0], "at": l and l[1:], "scene": l and l[0], "area": area(C.CHECKS[n][0][0]), "req": C.CHECKS[n][0][2], "sure": tk is not None, "tip": TIPS.get(n)}
         s = subject(n, k[0]); it |= {"item": s, "wiki": wiki(s, k[0]), "desc": None if k[0] == "Boss" else text.get(s), "shop": sold(n, s, it["scene"])}
@@ -246,7 +258,7 @@ def data():
                      "hearts": P["silkRegenMax"], "needle": P["nailUpgrades"], "rosaries": first("geo", 0), "missing": C.MISSING, "bench": {"scene": P["respawnScene"], "at": bench, "name": next((G["rooms"][r] for r, s in GEO["rooms"].items() if s == P["respawnScene"]), P["respawnScene"])}},
             "game": {"act": C.ACT, "mapped": P.get("scenesMapped") or [], "mappedRead": True, "visited": P["scenesVisited"], "quill": bool(P.get("hasQuill")), "mapAll": bool(P.get("mapAllRooms")), "maps": maps,
                      "pd": {k: v for k, v in P.items() if k in VARS and k not in ("CurrentCrestID", "MazeEntranceScene")}},
-            "caravan": caravan(), "kinds": [k[:3] for k in KINDS], "items": its, "labels": {a: [mid([p[0] for p in v]), mid([p[1] for p in v])] for a, v in labels.items() if len(v) > 2},
+            "caravan": caravan(), "quest": QUEST if QUEST["on"] else None, "kinds": [k[:3] for k in KINDS], "items": its, "labels": {a: [mid([p[0] for p in v]), mid([p[1] for p in v])] for a, v in labels.items() if len(v) > 2},
             "pins": [p for p in GEO["pins"] if p[0] in ("bench", "bellway", "ventrica")], "boxes": {k: v for k, v in GEO["boxes"].items() if k.lower() in used},
             "masks": {k: v for k, v in GEO["masks"].items() if k in used}}
 
@@ -262,7 +274,7 @@ if __name__ == "__main__":
     if sys.argv[1:] == ["--json"]: json.dump(D, sys.stdout); sys.exit()
     art = f"{DATA}/art"
     D["icons"] = {k[1]: "data:image/png;base64," + b64(f"{art}/pins/{k[1]}.png") for k in KINDS} | {k: "data:image/png;base64," + b64(f"{art}/pins/{f}.png") for k, f in
-                  (("bench", "Benches"), ("bellway", "Bellways"), ("ventrica", "Ventrica"), ("Architect's Melody", "Architect Melody"), ("Vaultkeeper's Melody", "Vaultkeeper Melody"), ("rosaries", "Rosaries"), ("craftmetal", "Craftmetal"), ("oil", "Pale Oil"), ("trader", "Merchants"))}
+                  (("bench", "Benches"), ("bellway", "Bellways"), ("ventrica", "Ventrica"), ("Hermit's Soul", "Bellhermit Soul"), ("Architect's Melody", "Architect Melody"), ("Vaultkeeper's Melody", "Vaultkeeper Melody"), ("rosaries", "Rosaries"), ("craftmetal", "Craftmetal"), ("oil", "Pale Oil"), ("trader", "Merchants"))}
     D["icons"]["caravan"] = "data:image/webp;base64," + b64(f"{art}/fleamaster.webp")
     D["traders"] = {}                                        # the game's own art if ss-traders.py has cut it, else the small figures from the build
     for v in {i["shop"]["by"] for i in D["items"] if i["shop"]}:

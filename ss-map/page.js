@@ -93,7 +93,18 @@
     }
     return box;
   }
-  const hit = (i) => [i.n, i.k, i.area, i.scene, i.req].join(' ').toLowerCase().includes(query);
+  const inQuest = (i) => D.quest && D.quest.parts.includes(i.n);
+  function quest(i) {   // what the wish needs, and which of it you have
+    const q = D.quest, parts = q.parts.map((n) => D.items.find((o) => o.n === n)), box = el('section', 'shop'), list = el('div', 'stock');
+    box.append(el('h3', '', `${q.name}: ${parts.filter((o) => o.c === 'taken').length} of ${parts.length} found`), list);
+    for (const o of parts) {
+      const r = el('button', `ware c-${o.c}${o.c === 'taken' ? ' got' : ''}${o === i ? ' this' : ''}`), img = el('img'); img.src = iconOf(o); img.alt = '';
+      r.append(img, el('span', '', o.n), el('small', '', o.c === 'taken' ? 'Got it' : `${VERDICT[o.c][0]}, ${o.area}`)); r.onclick = () => pick(o); list.append(r);
+    }
+    box.append(el('p', 'note', q.asks + (q.accepted ? '' : ' Your last save doesn\'t have this wish accepted yet: the Caretaker gives it.')));
+    return box;
+  }
+  const hit = (i) => [i.n, inQuest(i) ? `${D.quest.name} quest wish` : '', i.k, i.area, i.scene, i.req].join(' ').toLowerCase().includes(query);
   const shown = () => D.items.filter((i) => i === picked || (on.v.has(i.c) && (query ? hit(i) : on.k.has(i.k))));
   let size = 36;
   function drawPins() {
@@ -109,7 +120,7 @@
       const d = el('div', `pin c-${i.c}${i.at[2] === 'exact' ? '' : ' approx'}${i === picked ? ' on' : ''}`);
       d.style.setProperty('--s', size + 'px');
       d.innerHTML = `<img alt="" src="${iconOf(i)}"><i class="g"></i>`;
-      const tip = el('div'); tip.append(el('b', '', i.n), el('span', '', i.v)); if (i.shop) tip.append(price(i.shop));
+      const tip = el('div'); tip.append(el('b', '', i.n), el('span', '', i.v)); if (inQuest(i)) tip.append(el('span', 'for', `For ${D.quest.name}`)); if (i.shop) tip.append(price(i.shop));
       L.marker(pt(i.at[0], i.at[1]), { riseOnHover: true, zIndexOffset: i === picked ? 900 : i.c === 'blocked' ? -100 : 0, keyboard: false,
         icon: L.divIcon({ className: '', html: d, iconSize: [size, size], iconAnchor: [size / 2 - (n - (g.length - 1) / 2) * gap, size / 2] }) })
         .bindTooltip(tip, { direction: 'top', offset: [(n - (g.length - 1) / 2) * gap, -18] }).on('click', () => pick(i)).addTo(pins);
@@ -261,6 +272,7 @@
     const v = el('div', `verdict c-${i.c}`); v.append(el('i', 'g'), el('span', '', i.c === 'reach' || i.c === 'tricky' || i.c === 'wish' ? VERDICT[i.c][0] : i.v[0] + i.v.slice(1).replace(/^(FTER|LOCKED)/, (m) => m.toLowerCase())));
     box.append(back, el('h2', '', i.n), v);
     if (i.shop) box.append(trader(i));
+    if (inQuest(i)) box.append(quest(i));
     if (i.desc) box.append(el('p', 'note', `${i.item}: ${i.desc}`));
     const wiki = el('a', '', `${i.item} on the wiki`); wiki.href = i.wiki; wiki.target = '_blank'; wiki.rel = 'noopener';
     const p = el('p', 'note'); p.append(wiki); box.append(p);
@@ -302,7 +314,7 @@
       for (const i of part) {
         const r = el('button', `row${i === picked ? ' on' : ''}`), t = el('span', '', i.n); r.innerHTML = `<img alt="" src="${iconOf(i)}">`;
         const steps = far(i);
-        t.append(el('small', '', [i.area, c === 'after' || c === 'blocked' ? i.v[0] + i.v.slice(1).replace(/^(FTER|LOCKED: )/, (m) => m === 'FTER' ? 'fter' : 'locked: ') : steps ? `${steps} step${steps > 1 ? 's' : ''}` : '', i.sure ? '' : 'maybe taken'].filter(Boolean).join(', ')));
+        t.append(el('small', '', [inQuest(i) ? `For ${D.quest.name}` : '', i.area, c === 'after' || c === 'blocked' ? i.v[0] + i.v.slice(1).replace(/^(FTER|LOCKED: )/, (m) => m === 'FTER' ? 'fter' : 'locked: ') : steps ? `${steps} step${steps > 1 ? 's' : ''}` : '', i.sure ? '' : 'maybe taken'].filter(Boolean).join(', ')));
         r.append(t); if (i.shop && c !== 'taken') r.append(price(i.shop)); r.onclick = () => { if (phone.matches) $('#list').classList.add('folded'); pick(i === picked ? null : i); }; box.append(r);
       }
     }
