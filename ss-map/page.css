@@ -24,6 +24,8 @@ button, input { font: inherit; color: inherit; }
 #more:not([open]) { width: auto; } #more > summary { list-style: none; display: flex; align-items: center; justify-content: center; width: 40px; height: 40px; padding: 0; color: var(--text); } #more > summary::-webkit-details-marker { display: none; }
 #more[open] > summary { color: var(--after); } #more > summary:hover { background: #23262f; }
 #more > .chips { border-top: 1px solid var(--line); padding: 8px 12px; }
+.group { display: flex; align-items: center; gap: 12px; width: 100%; font-size: 13px; } .group b { flex: 1; font-weight: 600; }
+.group button { background: none; border: 0; padding: 3px 2px; cursor: pointer; color: var(--after); } .group button:hover { text-decoration: underline; }
 h1, h2, .area { font-family: Cinzel, serif; font-weight: 600; }
 h1 { font-size: 24px; margin: 0; letter-spacing: .04em; } h2 { font-size: 21px; line-height: 1.25; margin: 2px 0 8px; }
 #save { margin: 2px 0 0; color: var(--dim); font-size: 13.5px; }

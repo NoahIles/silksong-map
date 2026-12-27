@@ -29,7 +29,21 @@ with sync_playwright() as p:
     ok("no verdicts, no kinds", pg.locator("#kinds .chip:visible").count() == 0)
     for v in keys: pg.click(f"#verdicts .c-{v}")
     pg.click("#kinds .chip:has-text('Boss')"); ok("kind filter adds", pg.locator(".pin").count() > n0); pg.click("#layers .chip:has-text('Benches')"); ok("bench layer", pg.locator(".spot").count() > 40); pg.wait_for_timeout(300); pg.screenshot(path=f"{out}/ui-layers.png"); pg.click("#layers .chip:has-text('Benches')")
-    pg.click("#all"); ok("hide all clears kinds and layers", pg.locator(".pin").count() == 0 and pg.locator("#kinds [aria-pressed=true], #layers [aria-pressed=true]").count() == 0 and pg.inner_text("#all").startswith("Show")); pg.click("#all"); ok("show all brings them back", pg.locator(".pin").count() > n0 and pg.locator(".spot").count() > 40); pg.click("#all"); pg.click("#all")
+    groups = ("verdicts", "kinds", "layers"); state = lambda: {g: pg.locator(f"#{g} .chip").evaluate_all("(l) => l.map((b) => b.getAttribute('aria-pressed'))") for g in groups}
+    for g in groups:
+        for text, want in (("Hide all", "false"), ("Show all", "true")):
+            was = state(); pg.click(f"#{g} .group button:has-text('{text}')"); now = state()
+            ok(f"{text}: {g}, and only those", set(now[g]) == {want} and all(now[o] == was[o] for o in groups if o != g), now)
+            if g != "layers": ok(f"{text}: {g}, pins follow", (pg.locator(".pin").count() == 0) == (want == "false"), pg.locator(".pin").count())
+    ok("show all brings the layers back", pg.locator(".spot").count() > 40); pg.screenshot(path=f"{out}/ui-filters.png")
+    q = pg.evaluate("SSMAP.D.quest"); parts = lambda: pg.evaluate("SSMAP.D.quest.parts")
+    pg.click("#kinds .group button:has-text('Hide all')"); pg.click("#kinds .chip[data-key='Quest item']")
+    ok("quest item chip shows just the wish's parts", pg.locator(".pin").count() == len(parts()) == 4, pg.locator(".pin").count())
+    pg.evaluate("(n) => SSMAP.pick(SSMAP.items.find((i) => i.n === n))", "Hermit's Soul"); pg.wait_for_timeout(300); card = pg.inner_text("#detail .shop")
+    ok("quest card lists every part and what is had", all(n in card for n in parts()) and f"{q['name']}: 1 of 4 found" in card and card.count("Got it") == 1, card); pg.screenshot(path=f"{out}/ui-quest.png")
+    pg.locator("#detail .ware:has-text(\"Maiden's Soul\")").click(); ok("a part opens its own page", pg.inner_text("#detail h2") == "Maiden's Soul"); pg.keyboard.press("Escape")
+    pg.fill("#q", "silk and soul"); ok("search by the wish's name", pg.locator("#rows .row").count() == 4); pg.fill("#q", "")
+    pg.evaluate("localStorage.clear()"); pg.reload(); pg.wait_for_timeout(1500); pg.click("#more summary")   # back to the defaults for what follows
     ok("caravan pin", pg.locator(".caravan").is_visible())
     clear = pg.evaluate("""() => { const c = SSMAP.D.caravan.at, m = SSMAP.map.latLngToContainerPoint([-c[1], c[0]]), r = document.querySelector('.caravan').getBoundingClientRect(); return m.y - r.bottom; }"""); ok("caravan pin stands clear of its place", clear >= 20, clear)
     pg.click("#layers .chip:has-text('Caravan')"); ok("caravan chip hides it", pg.locator(".caravan").count() == 0); pg.click("#layers .chip:has-text('Caravan')")

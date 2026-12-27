@@ -323,7 +323,7 @@
   }
   const chip = (key, html, pressed, click) => { const b = el('button', 'chip'); b.dataset.key = key; b.innerHTML = html; b.setAttribute('aria-pressed', pressed); b.onclick = () => { const p = b.getAttribute('aria-pressed') !== 'true'; b.setAttribute('aria-pressed', p); click(p); }; return b; };
   const flip = (set, k) => (p) => { p ? set.add(k) : set.delete(k); drawPins(); rows(); count(); };
-  const count = () => { for (const b of $('#kinds').children) { const n = D.items.filter((i) => i.k === b.dataset.key && on.v.has(i.c)).length; b.querySelector('span').textContent = n; b.hidden = !n; } };   // what the verdict chips let through
+  const count = () => { for (const b of $('#kinds').querySelectorAll('.chip')) { const n = D.items.filter((i) => i.k === b.dataset.key && on.v.has(i.c)).length; b.querySelector('span').textContent = n; b.hidden = !n; } };   // what the verdict chips let through
   for (const c of Object.keys(VERDICT)) { const b = chip(c, `<i class="g"></i>${VERDICT[c][0].replace('another', 'a')}`, on.v.has(c), flip(on.v, c)); b.classList.add(`c-${c}`); $('#verdicts').append(b); }
   for (const [k, ic] of D.kinds) $('#kinds').append(chip(k, `<img alt="" src="${D.icons[ic]}">${k} <span></span>`, on.k.has(k), flip(on.k, k)));
   $('#layers').append(chip('spots', 'Benches and stations', false, (p) => p ? spots.addTo(map) : spots.remove()), chip('areas', 'Area names', true, (p) => { map.getPane('area').style.display = p ? '' : 'none'; }),
@@ -333,10 +333,14 @@
   $('#fold').onclick = () => $('#list').classList.toggle('folded');
   const tuck = (t) => { document.body.classList.toggle('tucked', t); $('#untuck').hidden = !t; };
   $('#tuck').onclick = () => tuck(true); $('#untuck').onclick = () => tuck(false);
-  const toggles = () => [...document.querySelectorAll('#kinds .chip, #layers .chip')], any = () => toggles().some((b) => !b.hidden && b.getAttribute('aria-pressed') === 'true');
-  const label = () => { $('#all').textContent = any() ? 'Hide all kinds and layers' : 'Show all kinds and layers'; };
-  $('#all').onclick = () => { const want = !any(); for (const b of toggles()) if ((b.getAttribute('aria-pressed') === 'true') !== want) b.click(); label(); };
-  $('#more').addEventListener('click', label);   // after a chip's own handler, so the label follows single clicks too
+  for (const box of document.querySelectorAll('#more .chips')) {   // each group of chips gets its own pair of buttons
+    const head = el('div', 'group'); head.append(el('b', '', box.getAttribute('aria-label')));
+    for (const [text, want] of [['Show all', 'true'], ['Hide all', 'false']]) {
+      const b = el('button', '', text); b.setAttribute('aria-label', `${text}: ${box.getAttribute('aria-label')}`); head.append(b);
+      b.onclick = () => { for (const c of box.querySelectorAll('.chip')) if (c.getAttribute('aria-pressed') !== want) c.click(); };
+    }
+    box.prepend(head);
+  }
   const s = D.save;
   $('#save').textContent = `Act ${s.act}, ${s.pct}%, ${s.masks} masks + ${s.shards}/4, spool ${s.silk} + ${s.spool}/2, ${s.hearts}/3 Silk Hearts. Last bench: ${bench.name}.`;
   const key = (stroke, dash, w, t) => `<span><svg><line x1="2" y1="6" x2="32" y2="6" stroke="${stroke}" stroke-width="${w}" stroke-dasharray="${dash}" stroke-linecap="round"/></svg>${t}</span>`;
@@ -346,7 +350,7 @@
   addEventListener('keydown', (e) => { if (e.key === 'Escape' && picked) pick(null); if (e.key === '/' && e.target !== $('#q') && e.target !== say) { e.preventDefault(); $('#q').focus(); } });
 
   // Filters outlast a reload: only the chips the player has flipped are kept, so a new kind still starts at its default.
-  const KEPT = 'ssmap-filters', filters = [...document.querySelectorAll('#more .chips .chip:not(#all)')];
+  const KEPT = 'ssmap-filters', filters = [...document.querySelectorAll('#more .chip')];
   let kept = {};
   try { kept = JSON.parse(localStorage.getItem(KEPT)) || {}; } catch { /* storage off or garbled: the defaults */ }
   map.setView(pt(M.W / 2, M.H / 2), 0);
