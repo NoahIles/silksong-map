@@ -18,7 +18,7 @@
 }: let
   src = lib.fileset.toSource {
     root = ./.;
-    fileset = lib.fileset.unions [./ss-save.sh ./logic/ss_graph.json.gz ./ss-check.py ./ss-map.sh ./ss-map];
+    fileset = lib.fileset.unions [./ss-save.sh ./logic/ss_graph.json.gz ./logic/wishes.json ./ss-check.py ./ss-map.sh ./ss-map];
   };
 
   pharloom = fetchFromGitHub {
@@ -49,7 +49,7 @@
     cp ${pharloom}/assets/map/people/fleamaster.webp $out/art/
     cp ${pharloom}/js/{map,graph,rooms}.js $out/js/
     python3 -I ${./ss-map/ss-map-build.py} ${randomizer}/APWorld/silksong/tracker \
-      ${randomizer}/APWorld/silksong/room_graph_data.json ${pharloom} $out/geo.json.gz
+      ${randomizer}/APWorld/silksong/room_graph_data.json ${pharloom} ${./logic/wishes.json} $out/geo.json.gz
   '';
 in
   writeShellApplication {

@@ -12,14 +12,16 @@
 <div id="map"></div>
 <section id="list" class="panel">
   <header><h1>Pharloom</h1><button id="fold" aria-label="Show or hide the list"></button><button id="tuck" aria-label="Tuck the list into the corner"></button><p id="save"></p></header>
-  <input id="q" type="search" placeholder="Search an item, boss or area" autocomplete="off">
+  <div id="tabs" role="group" aria-label="List"><button data-tab="items"></button><button data-tab="wishes"></button></div>
+  <input id="q" type="search" placeholder="Search an item, boss, wish or area" autocomplete="off">
+  <div id="mine" class="chips" role="group" aria-label="Your wishes"></div>
   <details id="fix"><summary>Improve this map</summary>
     <textarea id="say" rows="3" maxlength="2000" aria-label="What should change" placeholder="What is wrong or missing?"></textarea>
     <div class="chips"><a id="ask" class="chip" href="#" target="_blank" rel="noopener">Start a Claude session</a><button id="copy" class="chip">Copy the prompt</button></div>
   </details>
   <div id="rows"></div>
 </section>
-<section id="detail" class="panel" hidden></section>
+<section id="detail" class="panel" tabindex="-1" hidden></section>
 <button id="untuck" class="chip" hidden aria-label="Show the list">&#9776; Pharloom</button>
 <details id="more"><summary aria-label="Filters" title="Filters"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M3 4h18l-7 8.5V19l-4 2v-8.5z"/></svg></summary>
     <div id="verdicts" class="chips" role="group" aria-label="Status"></div><div id="kinds" class="chips" role="group" aria-label="Items"></div><div id="layers" class="chips" role="group" aria-label="Layers"></div>

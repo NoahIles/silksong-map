@@ -5,7 +5,8 @@
   run.py --page <chromium> <out dir>   instead: draw a made-up save through ss-map.sh and click through it (ui-check.py)
 
 SSMAP_ROOT points the verdict tests at another checkout, to see them fail there."""
-import base64, glob, json, os, subprocess, sys
+import base64, functools, glob, gzip, json, os, subprocess, sys
+from concurrent.futures import ThreadPoolExecutor
 import snapshot
 
 ROOT = os.environ.get("SSMAP_ROOT") or snapshot.ROOT
@@ -25,16 +26,19 @@ def save(tools=(), bag=(), **pd):
     return {"playerData": p, "sceneData": {"persistentBools": {"serializedList": []}}}
 
 
-def items(s):
-    r = subprocess.run([sys.executable, "-I", f"{ROOT}/ss-map/ss-map.py", "--json"], input=json.dumps(s), capture_output=True, text=True)
+@functools.cache
+def drawn(text):
+    r = subprocess.run([sys.executable, "-I", f"{ROOT}/ss-map/ss-map.py", "--json"], input=text, capture_output=True, text=True)
     if r.returncode: sys.exit(r.stderr)
-    return {i["n"]: i for i in json.loads(r.stdout)["items"]}
+    return json.loads(r.stdout)
 
 
-def caravan(**pd):
-    r = subprocess.run([sys.executable, "-I", f"{ROOT}/ss-map/ss-map.py", "--json"], input=json.dumps(save(**pd)), capture_output=True, text=True)
-    if r.returncode: sys.exit(r.stderr)
-    return json.loads(r.stdout).get("caravan")
+def page_data(s): return drawn(json.dumps(s))
+
+def items(s): return {i["n"]: i for i in page_data(s)["items"]}
+
+
+def caravan(**pd): return page_data(save(**pd)).get("caravan")
 
 
 def verdicts():
@@ -109,24 +113,56 @@ def verdicts():
     check("caravan not met: no pin", caravan(CaravanTroupeLocation=0) is None, caravan(CaravanTroupeLocation=0))
     for n, area in enumerate(("The Marrow", "Greymoor", "Blasted Steps", "Fleatopia")):
         got = caravan(SeenFleaCaravan=True, CaravanTroupeLocation=n); check(f"caravan at {area}", got and got["area"] == area and len(got["at"]) == 2, got)
-    # The parts of Silk and Soul are shown while the wish is on, by what the bag holds
+    # What the wishes ask for, by what the save says of each wish
     souls = ("Seeker's Soul", "Hermit's Soul", "Maiden's Soul")
-    def wish(done): return {"QuestCompletionData": {"savedData": [{"Name": "Soul Snare", "Data": {"IsAccepted": True, "IsCompleted": done}}]}}
-    check("wish not met: no souls, Snare Setter is a tool", not any(n in stays for n in souls) and stays["Snare Setter"]["k"] == "Tool", stays["Snare Setter"]["k"])
-    for name, its in (("accepted", items(save(**wish(False), bag={"Snare Soul Swamp Bug": 1}))), ("a soul in the bag, not accepted", items(save(bag={"Snare Soul Swamp Bug": 1})))):
-        check(f"wish {name}: four quest items", sorted(n for n, i in its.items() if i["k"] == "Quest item") == sorted((*souls, "Snare Setter")), name)
-        expect(f"wish {name}", its, "Seeker's Soul", "taken"); expect(f"wish {name}", its, "Hermit's Soul", "reach", "Belltown_basement_03"); expect(f"wish {name}", its, "Maiden's Soul", "reach", "Bonetown")
-    over = items(save(**wish(True)))
+    def quests(*on, over=(), **kw): return save(QuestCompletionData={"savedData": [{"Name": n, "Data": {"IsAccepted": True, "IsCompleted": n in over}} for n in (*on, *over)]}, **kw)
+    def wishes(s): return {w["name"]: w for w in page_data(s)["wishes"]}
+    check("wish not on offer: no souls but the one lying free, Snare Setter is a tool", not any(n in stays for n in souls[1:]) and stays["Snare Setter"]["k"] == "Tool", stays["Snare Setter"]["k"])
+    offer = items(quests(over=("Soul Snare Pre",)))
+    expect("wish on offer", offer, "Accept: Silk and Soul", "reach", "Song_Enclave")
+    for n in souls[1:]:
+        expect("wish not accepted", offer, n, "accept", text="ACCEPT FIRST: Silk and Soul")
+        last = offer[n]["route"]["legs"][-1]["steps"][-1]; check(f"wish not accepted: route of {n} goes to its giver", last["scene"] == "Song_Enclave" and last["text"].startswith("Accept the wish"), last)
+    expect("wish not accepted, but lying free", offer, souls[0], "reach", "Shadow_Bilehaven_Room")
+    has = quests("Soul Snare", bag={"Snare Soul Swamp Bug": 1}); on = items(has)
+    check("wish accepted: four quest items", sorted(n for n, i in on.items() if i.get("for") == ["Silk and Soul"]) == sorted((*souls, "Snare Setter")) and {on[n]["k"] for n in (*souls, "Snare Setter")} == {"Quest item"}, on["Snare Setter"]["k"])
+    expect("wish accepted", on, souls[0], "taken"); expect("wish accepted", on, souls[1], "reach", "Belltown_basement_03"); expect("wish accepted", on, souls[2], "reach", "Bonetown")
+    check("wish accepted: tally", (wishes(has)["Silk and Soul"]["n"], wishes(has)["Silk and Soul"]["of"], wishes(has)["Silk and Soul"]["state"]) == (1, 4, "open"), wishes(has)["Silk and Soul"])
+    full = items(quests("Soul Snare", tools=("Silk Snare",), bag={f"Snare Soul {n}": 1 for n in ("Swamp Bug", "Bell Hermit", "Churchkeeper")}))
+    expect("all four had", full, "Hand in: Silk and Soul", "reach", "Song_Enclave"); check("not all had: nothing to hand in", "Hand in: Silk and Soul" not in on, "Hand in: Silk and Soul")
+    over = items(quests(over=("Soul Snare",)))
     check("wish done: souls gone, Snare Setter taken", not any(n in over for n in souls) and over["Snare Setter"]["c"] == "taken", over["Snare Setter"]["c"])
+    # Any 8 of the 14 bells will do: the count is the bag's, not the places'
+    bells = quests("Shiny Bell Goomba", bag={"Silver Bellclapper": 5}); w = wishes(bells)["Silver Bells"]
+    check("silver bells: 5 of 8, 14 places", (w["n"], w["of"], sum(n.startswith("Silver Bell #") for n in items(bells))) == (5, 8, 14), w)
+    # A wish that waits for something says what, and its fight is not called reachable
+    early3 = wishes(save())
+    check("Act 3 wish waits for Act 3", early3["Dark Hearts"]["state"] == "later" and "Act 3" in early3["Dark Hearts"]["why"] and not any(n.startswith("Void Mass") for n in stays), early3["Dark Hearts"])
+    expect("wish not on offer", stays, "Boss: Second Sentinel", "blocked", text="Final Audience")
+    check("Runtfeast gone once Broodfeast is done", "Runtfeast" not in wishes(quests(over=("Huntress Quest",))) and "Runtfeast" in early3, sorted(early3))
+    core = quests("Destroy Thread Cores", blackThreadWorld=True, EnemyJournalKillData={"list": [{"Name": "Black Thread Core", "Record": {"Kills": 3}}]})
+    core["sceneData"]["persistentBools"]["serializedList"] = [{"SceneName": "Ant_04_left", "ID": "Black_Thread_Core", "Value": True}]
+    got, w = items(core), wishes(core)["Dark Hearts"]
+    expect("void mass broken", got, "Void Mass #1", "taken"); check("void masses: 3 of 12 broken, 47 places", (w["n"], w["of"], sum(n.startswith("Void Mass") for n in got)) == (3, 12, 47), w)
+    age = items(quests("Mr Mushroom", blackThreadWorld=True, MushroomQuestFound1=True))
+    expect("in order", age, "Mister Mushroom 1", "taken"); expect("in order", age, "Mister Mushroom 2", "reach"); expect("in order", age, "Mister Mushroom 3", "after", text="Mister Mushroom 2")
+    rags = quests("Pilgrim Rags", bag={"Pilgrim Rag": 12}); expect("a wish with no places, all had", items(rags), "Hand in: Garb of the Pilgrims", "reach", "Bonetown")
+    w = wishes(quests("Huntress Quest", bag={"Enemy Morsel Seared": 20, "Enemy Morsel Speared": 4}))["Broodfeast"]; check("organs count up to what is asked of each", (w["n"], w["of"]) == (19, 60), w)
+    # The wish list itself: every place is on the map, every quest name is used once
+    data = json.load(open(f"{ROOT}/logic/wishes.json"))["wishes"]; names = [i for w in data for i in w["ids"]]
+    check("each quest in one wish", len(names) == len(set(names)), sorted(n for n in names if names.count(n) > 1))
+    loc = json.load(gzip.open(os.environ["SSMAP_DATA"] + "/geo.json.gz"))["loc"]
+    lost = [p.get("n") or p["check"] for w in data for p in w["parts"] if (p.get("n") or p["check"]) not in loc]
+    check("every part has a place, but for the Bell Eater's undrawn arena", lost == ["Boss: Bell Eater"], lost)
     return failed
 
 
 def real():
-    failed = []
-    for f in sorted(glob.glob(f"{snapshot.SAVES}/*.json")):
-        text = open(f).read()
-        for cmd in ([f"{ROOT}/ss-check.py"], ["-I", f"{ROOT}/ss-map/ss-map.py"]):
-            r = subprocess.run([sys.executable, *cmd, "--selftest"], input=text, capture_output=True, text=True)
+    failed, saves = [], sorted(glob.glob(f"{snapshot.SAVES}/*.json"))
+    jobs = [(f, cmd) for f in saves for cmd in ([f"{ROOT}/ss-check.py"], ["-I", f"{ROOT}/ss-map/ss-map.py"])]
+    run = lambda job: subprocess.run([sys.executable, *job[1], "--selftest"], input=open(job[0]).read(), capture_output=True, text=True)
+    with ThreadPoolExecutor(6) as pool:
+        for (f, cmd), r in zip(jobs, pool.map(run, jobs)):
             if r.returncode: failed.append(f); print("FAIL", os.path.basename(f), cmd[-1].rsplit("/")[-1], (r.stdout + r.stderr)[-600:])
     print(f"selftests on {len(glob.glob(snapshot.SAVES + '/*.json'))} real saves: {len(set(failed))} failing")
     return failed
@@ -136,7 +172,7 @@ def page(chromium, out):
     """A save file in the game's format, through ss-map.sh, then the page clicked through."""
     os.makedirs(out, exist_ok=True)
     s = save(tools=("Compass", "Straight Pin", "Shakra Ring", "Sting Shard", "Curve Claws", "Lava Charm", "Bell Bind", "Poison Pouch"),
-             bag={"Tool Metal": 1, "Snare Soul Swamp Bug": 1}, SeenFleaCaravan=True, CaravanTroupeLocation=2, **{k: True for k in ("bellShrineBoneForest", "bellShrineWilds", "defeatedBellBeast", "defeatedLace1", "PurchasedForgeToolKit", *BOUGHT,
+             bag={"Tool Metal": 1, "Snare Soul Swamp Bug": 1}, QuestCompletionData={"savedData": [{"Name": "Soul Snare", "Data": {"IsAccepted": True, "IsCompleted": False}}]}, SeenFleaCaravan=True, CaravanTroupeLocation=2, **{k: True for k in ("bellShrineBoneForest", "bellShrineWilds", "defeatedBellBeast", "defeatedLace1", "PurchasedForgeToolKit", *BOUGHT,
                  "MerchantEnclaveShellFragment", "MerchantEnclaveSpoolPiece", "PurchasedBelltownSpoolSegment", "purchasedGrindleSpoolPiece", "purchasedGrindleToolKit", "wardBossDefeated", "PurchasedArchitectToolKit")})
     hexkey = KEY.encode().hex()
     body = subprocess.run(["openssl", "enc", "-aes-256-ecb", "-K", hexkey], input=json.dumps(s).encode(), capture_output=True, check=True).stdout

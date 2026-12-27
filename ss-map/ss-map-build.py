@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Where the logic's rooms, doors and locations are on the game's map. Run by the Nix build.
 
-  python3 -I ss-map-build.py <randomizer files dir> <room_graph_data.json> <pharloom-calculator dir> <out geo.json.gz>
+  python3 -I ss-map-build.py <randomizer files dir> <room_graph_data.json> <pharloom-calculator dir> <wishes.json> <out geo.json.gz>
 
 Sources, all MIT: Batatvideogames/silksong-archipelago-randomizer (room -> scene, port -> gate, location x/y) and
 betorzdev/pharloom-calculator (js/map.js room boxes, kb/data/game doors, scene sizes, benches, js/shop.js prices, read from the game).
@@ -17,7 +17,7 @@ sources) and never committed to this public repo.
 import ast, base64, collections, gzip, json, re, sys, zlib
 
 
-def main(ap, graph, pc, out):
+def main(ap, graph, pc, wishes, out):
     rd = lambda p: open(p, encoding="utf-8").read()
     js = rd(f"{pc}/js/map.js"); i = js.index("SS.map = ") + 9; M = json.loads(js[i:js.index(";\n", i)])
     kb = lambda f: json.loads(rd(f"{pc}/kb/data/game/{f}.json"))
@@ -64,8 +64,12 @@ def main(ap, graph, pc, out):
 
     for p in P.values(): p.append(side[p[0].lower(), re.sub(r"\d.*", "", p[1])])   # how many exits on that side
     pos = next(ast.literal_eval(n.value) for n in ast.parse(rd(f"{ap}/location_positions.py")).body if isinstance(n, ast.Assign))
-    pos = [*pos, *({"name": n, "scene": s, "x": x, "y": y} for n, s, x, y in (   # not in the randomizer: read from the game's scenes (1.1.33502)
-        ("Seeker's Soul", "Shadow_Bilehaven_Room", 26.1, 6.5), ("Hermit's Soul", "Belltown_basement_03", 94.7, 103.9), ("Maiden's Soul", "Bonetown", 72, 8.3)))]
+    W = json.loads(rd(wishes))                               # not in the randomizer: read from the game's scenes (1.1.33502)
+    pos = [*pos, *({"name": p["n"], "scene": p["at"][0], "x": p["at"][1], "y": p["at"][2]} for w in W["wishes"] for p in w["parts"] if "at" in p)]
+    for w in W["wishes"]:
+        for k, v in (("Accept", w.get("giver")), ("Hand in", w.get("hand") or w.get("giver"))):
+            v = W["givers"].get(v, v) if isinstance(v, str) else v
+            if v: pos.append({"name": f"{k}: {w['name']}", "scene": v[1], "x": v[2], "y": v[3]})
     loc = {}
     for p in pos:
         if p["name"] in loc: continue
@@ -100,4 +104,4 @@ def main(ap, graph, pc, out):
 
 
 if __name__ == "__main__":
-    main(*sys.argv[1:5])
+    main(*sys.argv[1:6])

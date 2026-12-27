@@ -33,6 +33,7 @@ and `jq` on PATH, and uses `openssl` or fetches it).
 | `package.nix` | Fetches the two upstreams at pinned commits, builds the map data, wraps `ss-map.sh` |
 | `ss-map/ss-map-build.py` | Build time: places every room, door and location of the logic on the game's map, marked `exact`, `door` or `room` |
 | `logic/ss_graph.json.gz` | The room logic: rooms, connections, events, items and what each needs |
+| `logic/wishes.json` | Every wish: who gives it, what the game wants first, what it asks for and where that is. Sea of Sorrow's aren't in it: the logic has no rooms there |
 | `ss-build-logic.py` | Rebuilds that graph from the randomizer and the installed game's files (usage in its docstring) |
 | `ss-save.sh` | Decrypts a save to JSON, read only |
 | `ss-check.py` | Checks the logic against the save: REACHABLE, TRICKY (needs precise movement), AFTER x (get x first), BLOCKED. Also a CLI: `./ss-save.sh \| ./ss-check.py Whiteward` |

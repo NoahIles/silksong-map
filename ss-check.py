@@ -18,11 +18,19 @@ G["checks"] += [
  *[[n, "weavenest-atla/weavenest-atla-eva#eva-pod", {"raw": f"Talk to Eva with {k} open crest slots, not counting the Hunter's once it is upgraded", "dnf": [[f"received:{k} crest slots"]]}]
    for n, k in (("Yellow Vesticrest", 12), ("Blue Vesticrest", 20), ("Evolved Hunter Crest", 27), ("Sylphsong", 32))],  # Eva's thresholds, from the randomizer's eva.py
  ["Hunter's Heart", "far-fields/memory-karmelita#arena", {"raw": "Beat Skarrsinger Karmelita", "dnf": [["event:mapper/26dd56dc-f3c6-4c9e-a181-6ee04d115736", "state:act-3"]]}],
- ["Pollen Heart", "grand-gate/nyleth-fight#room", {"raw": "Beat Nyleth", "dnf": [["event:mapper/aaa5b6fd-8789-470e-8c34-46fa8674a4ce", "state:act-3"]]}],
- # Parts of the wish Silk and Soul: the scenes whose objects give them (game files, 1.1.33502). The two bugs only give theirs once the wish is accepted, which the page says.
- ["Seeker's Soul", "bilewater/bilewater-arena-shack#room", {"raw": "", "dnf": [[]]}],
- ["Hermit's Soul", "bellhart/bellhart-lower#hermit", {"raw": "Silk and Soul accepted", "dnf": [[]]}],
- ["Maiden's Soul", "bone-bottom/bone-bottom-town#ground-level", {"raw": "Silk and Soul accepted", "dnf": [[]]}]]
+ ["Pollen Heart", "grand-gate/nyleth-fight#room", {"raw": "Beat Nyleth", "dnf": [["event:mapper/aaa5b6fd-8789-470e-8c34-46fa8674a4ce", "state:act-3"]]}]]
+# What each wish asks for, who gives it and what the game wants first (game files, 1.1.33502). A part is a check of the logic, or a place of its own.
+W = json.load(open(os.path.join(os.path.dirname(os.path.realpath(__file__)), "logic", "wishes.json")))
+WISHES = W["wishes"]
+NODES = {}                                                   # a place known only by its room counts as reached at any spot of the room
+for n in sorted({n for a, b, _ in G["edges"] for n in (a, b)} | {c[1] for c in G["checks"]}): NODES.setdefault(n.split("#")[0], []).append(n)
+for w in WISHES:
+    for k in ("giver", "hand"): w[k] = W["givers"].get(w[k], w[k]) if isinstance(w.get(k), str) else w.get(k)
+    for p in w["parts"]:
+        if "at" in p: G["checks"] += [[p["n"], n, {"raw": "", "dnf": [p.get("dnf", [])]}] for n in ([p["at"][3]] if "#" in p["at"][3] else NODES[p["at"][3]])]
+        p["n"] = p.get("n") or p["check"]
+    for k, at in (("Accept", w["giver"]), ("Hand in", w["hand"] or w["giver"])):
+        if at: G["checks"].append([f"{k}: {w['name']}", at[4], {"raw": "", "dnf": [[]]}])
 for c in G["checks"]:
     if c[0] == "Everbloom": c[2]["raw"] = "Act 3, Silk Soar and three of the four Old Hearts"
     if c[0] == "Bone Bottom - Spool Fragment": c[2] = {"raw": "Act 3", "dnf": [["state:act-3"]]}  # Noah, 2026-12-22; no such gate found in the scene files
@@ -95,9 +103,6 @@ HAVE.update({n: a in TOOLS for n, a in TOOL.items()})
 HAVE.update({n: any(t.startswith("WebShot") for t in TOOLS) for n in TOOL if n.startswith("Silkshot")})       # one ruined tool, three ways to repair it
 HAVE["Druid's Eye"] |= "Mosscreep Tool 2" in TOOLS                                                             # replaced by its upgrade
 HAVE.update({f"Pinmaster Plinney: {n} Needle": P.get("nailUpgrades", 0) > i for i, n in enumerate(("Sharpened", "Shining", "Hivesteel", "Pale Steel"))})
-# Handed in with the wish, so a finished wish means they were had
-HAVE.update({n: "Soul Snare" in QUESTS or BAG.get(a, 0) > 0 for n, a in (("Seeker's Soul", "Snare Soul Swamp Bug"), ("Hermit's Soul", "Snare Soul Bell Hermit"), ("Maiden's Soul", "Snare Soul Churchkeeper"))})
-HAVE["Snare Setter"] |= "Soul Snare" in QUESTS
 # Crest slots as Eva counts them (CountCrestUnlockPoints in the game's code): slots open from the start, and those opened since.
 LOCKED = {"Reaper": (7, (2, 3, 5)), "Wanderer": (7, (2, 3, 4)), "Warrior": (5, (3, 4)), "Witch": (6, (2, 3, 4)), "Toolmaster": (7, (3, 4, 5, 6)), "Spell": (5, (3, 4)),
           "Hunter": (7, (4, 5, 6)), "Seafarer": (7, (2, 3, 4))}
@@ -125,6 +130,35 @@ HAVE["Simple Key (Wormways)"] |= done("Crawl_02", "aspid_sealed_gate_stone")
 HAVE["Simple Key (Green Prince)"] |= done("Dust_02", "Prince Cell Door")
 
 FLEAS = sum(1 for k, v in P.items() if k.startswith("SavedFlea_") and v)
+ACCEPTED = {n for n, d in saved("QuestCompletionData").items() if d["IsAccepted"]}
+KILLS = {e["Name"]: e["Record"]["Kills"] for e in (P.get("EnemyJournalKillData") or {}).get("list", [])}
+
+
+def cond(s):
+    """A condition of wishes.json on the save: 'a|b' is either, '!a' is not."""
+    if "|" in s: return any(map(cond, s.split("|")))
+    if s[0] == "!": return not cond(s[1:])
+    k, _, v = s.partition(":")
+    if k in ("act2", "act3"): return ACT >= int(k[3])
+    if k == "num": n, _, least = v.partition(">"); return (P.get(n) or 0) > int(least)
+    if k == "open": return done(*v.split("/", 1))
+    return {"flag": g, "bag": lambda v: BAG.get(v, 0) > 0, "item": HAVE.get, "done": QUESTS.__contains__, "on": ACCEPTED.__contains__}[k](v)
+
+
+def tally(w):
+    """(how many the save has, how many the wish asks), at most what it asks."""
+    have = w.get("have", ""); need = w.get("need") or len(w["parts"])
+    if isinstance(have, list): return (need if w["ids"][-1] in QUESTS else sum(min(BAG.get(b[4:], 0), n) for b, n in have)), need
+    k, _, v = have.partition(":")
+    have = {"bag": lambda: BAG.get(v, 0), "kills": lambda: KILLS.get(v, 0), "fleas": lambda: FLEAS,
+            "progress": lambda: saved("QuestCompletionData").get(v, {}).get("CompletedCount", 0), "": lambda: sum(bool(taken(p["n"])) for p in w["parts"])}[k]()
+    return min(need if w["ids"][-1] in QUESTS else have, need), need
+
+
+for w in WISHES:
+    for p in w["parts"]:                                     # handed in with the wish, so a finished wish means they were had
+        if "check" not in p or p.get("had"): HAVE[p["n"]] = HAVE.get(p["n"], False) or w["ids"][-1] in QUESTS or bool(p.get("had") and cond(p["had"]))
+        elif p["n"] in HAVE: HAVE[p["n"]] |= w["ids"][-1] in QUESTS and w.get("need") is None
 COUNT = {"fleas": FLEAS, "craftmetal": BAG.get("Tool Metal", 0), "progressive-silkheart": P.get("silkRegenMax", 0), "cogheart-pieces": BAG.get("Cog Heart Pieces", 0),
          "bellshrines-activated": sum(HAVE[b] for b in HAVE if b.startswith("Bell: ")), "progressive-needle-upgrade": P.get("nailUpgrades", 0),
          "threefold-melody-parts": sum(HAVE[m + " Melody"] for m in ("Vaultkeeper's", "Architect's", "Conductor's")),
@@ -270,7 +304,6 @@ WISH = {"Bugs of Pharloom - Tool Pouch": (("Journal",), "Fill the Hunter's Journ
         "Tacks": (("Roach Killing",), "For Crull and Benjin of Sinner's Road: collect 10 Roach Guts from Muckroaches there."),
         "Reserve Bind": (("Song Knight",), "Track the Second Sentinel by the markers left near Songclave."),
         "Longclaw": (("Huntress Quest", "Huntress Quest Runt"), "For Huntress in the Putrified Ducts: collect organs with tools to feed the brood.")}
-ACCEPTED = {n for n, d in saved("QuestCompletionData").items() if d["IsAccepted"]}
 def wish(n):
     """(asks, 'done' | 'accepted' | 'not taken') for a wish reward, else None."""
     if n not in WISH: return None
@@ -404,6 +437,21 @@ def path(node, st, events, w):
         r = n.split("#")[0]
         if not rooms or rooms[-1] != r: rooms.append(r)
     return [G["rooms"][r] for r in rooms], [n for n, _ in fights_for(ev)]
+
+
+GIVER = {}                                                   # node -> verdict: a board gives many wishes
+def standing(w):
+    """(state, why) of a wish: done, open, offered (can be accepted now), later (why: what it waits for), gone (can't be had in this save any more)."""
+    if w["ids"][-1] in QUESTS: return "done", None
+    if ACCEPTED & set(w["ids"]): return "open", None
+    unmet = [text for c, text in w.get("if", {}).items() if not cond(c)]
+    if None in unmet: return "gone", None
+    if unmet: return "later", "; ".join(unmet)
+    if not w["giver"]: return "later", "the story to get there"
+    who, *_, node = w["giver"]                               # a wish board is a menu of its own in the logic, with what it takes to use it
+    if node not in GIVER: GIVER[node] = verdict(lambda _: [(node, [(frozenset(), frozenset())])])[0]
+    v = GIVER[node]
+    return ("offered", None) if v[:5] in ("REACH", "TRICK") else ("later", f"a way to {who} ({v[0] + v[1:].lower() if v.startswith('AFTER') else v.removeprefix('BLOCKED: ')})")
 
 
 def targets(q):

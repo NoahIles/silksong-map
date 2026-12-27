@@ -16,7 +16,7 @@ G, P = C.G, C.P
 C.SCENE.update({r: s for r, s in GEO["rooms"].items() if s})
 
 KINDS = [  # kind, icon (file in art/pins), shown at first, name pattern
- ("Quest item", "Wish", 1, r"^(Seeker|Hermit|Maiden)'s Soul$"),
+ ("New wish", "Lore", 1, r"^Accept: "), ("Quest item", "Wish", 1, r"^Hand in: "),       # the parts of a wish are quest items while it is on: see items()
  ("Silk Heart", "Silk Hearts", 1, r"Silk Heart$"), ("Mask Shard", "Mask Shards", 1, r"Mask Shard"), ("Spool Fragment", "Spool Fragments", 1, r"Spool Fragment"),
  ("Melody", "Conductor Melody", 1, r"Melody$"), ("Memory Locket", "Memory Lockets", 1, r"Memory Locket"), ("Crest", "Crests", 1, r"^Crest: "),
  ("Kit or pouch", "Tool Pouch", 1, r"Crafting Kit|Tools? Pouch"), ("Pale Oil", "Pale Oil", 1, r"Pale Oil"),
@@ -88,6 +88,7 @@ def steps_of(nodes, final, item):
             if nodes[i - 1][0].split("#")[0] == r:
                 rooms[-1]["keys"] += [m[1] for x in RAW[nodes[i - 1][0], n] if (m := KEY.match(x))]
                 rooms[-1]["uses"] += [x for x in RAW[nodes[i - 1][0], n] if x and not USES.match(x)]
+    if rooms[-1]["id"].startswith("wish-menus/") and rooms[1:]: rooms[-2]["ev"] |= rooms.pop()["ev"]      # a wish board: the step is in the room it hangs in
     rooms[-1]["ev"] |= set(final)
     out, seen = [], set()
     def fights(r):
@@ -109,7 +110,7 @@ def steps_of(nodes, final, item):
         prev_in = None
         if nx is None:
             l = GEO["loc"].get(item)
-            out.append({**base, "t": "get", "text": item, "at": l[1:] if l else None}); continue
+            out.append({**base, "t": "do" if item in DO else "get", "text": DO.get(item, item), "at": l[1:] if l else None}); continue
         if nx["id"].startswith(MENUS):
             to = rooms[rooms.index(nx) + 1]; s2 = GEO["rooms"].get(to["id"]); kind = nx["id"].split("/")[1].replace("-menu", "")
             at_map = {"Bellway_01": "Bonetown", "Belltown_basement": "Belltown"}                        # stations the map draws in their parent room
@@ -161,13 +162,20 @@ TIPS = {"Flea: The Slab - Bellway": "No wall to break: it's in a hidden room, co
 
 
 TIPS |= {"Seeker's Soul": "Lying in the shack left of Groal the Great's arena in Bilewater.",
-         "Hermit's Soul": "Given by the Bell Hermit, in the tunnels under Bellhart, once you have accepted the wish.",
-         "Maiden's Soul": "Given by the Chapel Maid, at the left of Bone Bottom, once you have accepted the wish.",
+         "Hermit's Soul": "Given by the Bell Hermit, in the tunnels under Bellhart.", "Maiden's Soul": "Given by the Chapel Maid, at the left of Bone Bottom.",
          "Snare Setter": "The Weaver tool the Caretaker needs as the base of the trap."}
+SOULS = ("Seeker's Soul", "Hermit's Soul", "Maiden's Soul")
 
-# ponytail: the one wish whose parts are pinned; make it a list when another needs it.
-QUEST = {"name": "Silk and Soul", "asks": "Bring these four to the Caretaker of Songclave.", "parts": ["Seeker's Soul", "Hermit's Soul", "Maiden's Soul", "Snare Setter"], "accepted": "Soul Snare" in C.ACCEPTED}
-QUEST["on"] = "Soul Snare" not in C.QUESTS and (QUEST["accepted"] or any(C.HAVE[n] for n in QUEST["parts"][:3]))   # a soul in the bag counts: the save may be older than the wish
+PART = {}                                                    # part -> [(wish, part)], of the wishes not finished yet
+for w in C.WISHES:
+    w["state"], w["why"] = C.standing(w)
+    w["n"], w["of"] = C.tally(w)
+    if w["state"] in ("open", "offered", "later"):
+        for p in w["parts"]: PART.setdefault(p["n"], []).append((w, p))
+DO = {p["n"]: p["do"] for w in C.WISHES for p in w["parts"] if "do" in p}
+for w in C.WISHES:
+    if w["giver"]: DO["Accept: " + w["name"]] = f"Accept the wish {w['name']} from {w['giver'][0]}"
+    DO["Hand in: " + w["name"]] = f"Hand in the wish {w['name']} to {(w['hand'] or w['giver'] or [''])[0]}"
 
 
 # What the game calls a ware in its shop table, where that isn't a tool.
@@ -201,21 +209,44 @@ def items():
         GEO["loc"][n] = GEO["loc"]["Grindle - Crafting Kit"]; G["locations"][n] = {"scene": "Coral_42"}
     G["locations"]["Flea: The Slab - Cell"]["scene"] = "Slab_Cell"                  # its flag isn't named after its scene
     G["locations"]["Flea: Memorium - Huge Flea"]["flag"] = "tamedGiantFlea"
+    ends = {f"{k}: {w['name']}": w for w in C.WISHES for k, on in (("Accept", w["state"] == "offered"), ("Hand in", w["state"] == "open" and w["n"] == w["of"] > 0 and (w["hand"] or w["giver"]))) if on}
     for n in sorted(C.CHECKS):
-        k = kind_of(n)
-        if not k or (k[0] == "Quest item" and not QUEST["on"]): continue
-        if QUEST["on"] and n in QUEST["parts"]: k = KINDS[0]
+        k, on = kind_of(n), PART.get(n, [])
+        if n.startswith(("Accept: ", "Hand in: ")) and n not in ends: continue
+        w, p = next((x for x in on if x[0]["state"] == "open"), on[0] if on else (None, None))      # the wish that decides, if more than one asks for it
+        if w and w["state"] == "open": k = KINDS[1]
+        elif w and not k and (w["state"] == "offered" or p.get("free")): k = KINDS[1]
+        if not k: continue
         tk = C.taken(n); l = GEO["loc"].get(n)
         it = {"n": n, "k": k[0], "at": l and l[1:], "scene": l and l[0], "area": area(C.CHECKS[n][0][0]), "req": C.CHECKS[n][0][2], "sure": tk is not None, "tip": TIPS.get(n)}
-        s = subject(n, k[0]); it |= {"item": s, "wiki": wiki(s, k[0]), "desc": None if k[0] == "Boss" else text.get(s), "shop": sold(n, s, it["scene"])}
+        if w: it["for"] = [x["name"] for x, _ in on]
+        if n in ends: it |= {"for": [ends[n]["name"]], "sure": True}; tk = False
+        s = subject(n, k[0]); own = n in ends or (p and "check" not in p)
+        it |= {"item": s, "wiki": wiki(it["for"][0], "Wish") if own else wiki(s, k[0]), "desc": None if k[0] == "Boss" else text.get(s), "shop": sold(n, s, it["scene"])}
+        if own and n not in SOULS: it["item"] = it["for"][0]
+        free = not w or w["state"] == "open" or p.get("free")
         if tk: it |= {"v": "Already taken", "c": "taken"}
+        elif w and w["state"] == "later" and not free: it |= {"v": f"BLOCKED: the wish {w['name']} waits for {w['why']}", "c": "blocked"}
         else:
-            v, node, st, w = C.verdict(lambda w, n=n: w.checks[n])
+            v, node, st, wd = C.verdict(lambda wd, n=n: wd.checks[n])
             it |= {"v": v, "c": {"REACH": "reach", "TRICK": "tricky", "AFTER": "after", "BLOCK": "blocked"}[v[:5]]}
-            if node: it["route"] = route(n, v, node, st, w)
+            if w and w["state"] == "later" and k is KINDS[1] and it["c"] == "blocked": continue      # nothing to do for it yet
+            if not free and it["c"] in ("reach", "tricky"):     # there is a way to it, but nothing to get before the wish is accepted: go there first
+                a = "Accept: " + w["name"]; it |= {"v": f"ACCEPT FIRST: {w['name']}, from {w['giver'][0]}", "c": "accept"}
+                va, na, sa, wa = C.verdict(lambda wd: wd.checks[a]); it["route"] = route(a, va, na, sa, wa)
+            elif node: it["route"] = route(n, v, node, st, wd)
+            if w and w.get("order") and it["c"] in ("reach", "tricky") and (before := next((q["n"] for q in w["parts"][:w["parts"].index(p)] if not C.taken(q["n"])), None)): it |= {"v": f"AFTER {before}", "c": "after"}
             if (wi := C.wish(n)) and node: it |= {"c": "wish", "wish": wi}      # ponytail: a blocked wish stays blocked
         out.append(it)
     return out
+
+
+def wishes():
+    """Every wish the save can still have: state, tally, and its parts by name (a part that isn't pinned yet has no item)."""
+    keep = ("name", "asks", "state", "why", "n", "of", "reward", "note", "story", "order"); at = lambda n: GEO["loc"].get(n, [None])[1:] or None
+    return [{k: w[k] for k in keep if w.get(k)} | {"n": w["n"], "parts": [{"n": p["n"], "had": bool(C.taken(p["n"])), "at": at(p["n"]), "area": area(C.CHECKS[p["n"]][0][0])} for p in w["parts"]],
+             "giver": w["giver"] and w["giver"][0], "hand": (w["hand"] or w["giver"] or [None])[0], "giverAt": at("Accept: " + w["name"]), "handAt": at("Hand in: " + w["name"])}
+            for w in C.WISHES if w["state"] != "gone"]
 
 
 def selftest():
@@ -258,7 +289,7 @@ def data():
                      "hearts": P["silkRegenMax"], "needle": P["nailUpgrades"], "rosaries": first("geo", 0), "missing": C.MISSING, "bench": {"scene": P["respawnScene"], "at": bench, "name": next((G["rooms"][r] for r, s in GEO["rooms"].items() if s == P["respawnScene"]), P["respawnScene"])}},
             "game": {"act": C.ACT, "mapped": P.get("scenesMapped") or [], "mappedRead": True, "visited": P["scenesVisited"], "quill": bool(P.get("hasQuill")), "mapAll": bool(P.get("mapAllRooms")), "maps": maps,
                      "pd": {k: v for k, v in P.items() if k in VARS and k not in ("CurrentCrestID", "MazeEntranceScene")}},
-            "caravan": caravan(), "quest": QUEST if QUEST["on"] else None, "kinds": [k[:3] for k in KINDS], "items": its, "labels": {a: [mid([p[0] for p in v]), mid([p[1] for p in v])] for a, v in labels.items() if len(v) > 2},
+            "caravan": caravan(), "wishes": wishes(), "kinds": [k[:3] for k in KINDS], "items": its, "labels": {a: [mid([p[0] for p in v]), mid([p[1] for p in v])] for a, v in labels.items() if len(v) > 2},
             "pins": [p for p in GEO["pins"] if p[0] in ("bench", "bellway", "ventrica")], "boxes": {k: v for k, v in GEO["boxes"].items() if k.lower() in used},
             "masks": {k: v for k, v in GEO["masks"].items() if k in used}}
 
