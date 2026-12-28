@@ -315,6 +315,26 @@
     if (w && !i && move) frame(w);
     if (i && move) { if (bounds) fit(bounds.pad(.06)); else if (i.at) fit(L.latLngBounds([pt(i.at[0], i.at[1])]), 1.5); }
   }
+  /* A table of ways through: each row is one that works by itself */
+  const move = (m) => {
+    const e = el('span', `mv${m.no ? ' no' : ''}`), pic = m.i && D.moves[m.i];
+    if (pic) { const g = el('img'); g.src = pic; g.alt = ''; e.append(g); }
+    e.append(m.n + (m.x ? ` \u00d7${m.x}` : '') + ({ left: ' \u2190', right: ' \u2192', both: ' \u2194' }[m.d] || ''));
+    if (m.d) e.title = { left: 'To the left', right: 'To the right', both: 'Both ways' }[m.d];
+    if (m.no) e.title = 'You don\'t have this'; return e;
+  };
+  function ways(u, name) {
+    const t = el('table', 'ways'), MOST = 5, row = (r, i) => {
+      const tr = el('tr'), a = el('td', r.no ? '' : 'can', r.no ? '\u2715' : '\u2713'), b = el('td'); a.title = r.no ? 'Not with what you have' : 'You can do this'; a.setAttribute('aria-label', a.title);
+      b.append(...r.m.map(move)); if (r.hard) b.append(el('span', 'mv tricky', 'tricky')); tr.append(a, b); tr.hidden = i >= MOST; return tr;
+    };
+    if (name) t.append(el('caption', '', name));
+    if (u.all.length) { const tr = el('tr', 'all'), b = el('td'); b.colSpan = 2; b.append('Always: ', ...u.all.map(move)); tr.append(b); t.append(tr); }
+    if (u.any.length > 1) { const tr = el('tr'), h = el('th', '', u.all.length ? 'And any one of these' : 'Any one of these'); h.colSpan = 2; tr.append(h); t.append(tr); }
+    const rows = u.any.map(row); t.append(...rows);
+    if (rows.length > MOST) { const tr = el('tr'), b = el('td'), more = el('button', 'back wide', `${rows.length - MOST} more ways`); b.colSpan = 2; more.onclick = () => { rows.forEach((r) => { r.hidden = false; }); tr.remove(); }; b.append(more); tr.append(b); t.append(tr); }
+    return t;
+  }
   function detail() {
     const box = $('#detail'), i = picked; $('#rows').before(fix); box.hidden = !i && !wish; box.replaceChildren();
     if (!i) { if (wish) wishPage(box, wish); return; }
@@ -334,7 +354,7 @@
     if (!i.sure) box.append(el('p', 'note warn', 'The save can\'t say whether you already have this.'));
     if (!i.at) box.append(el('p', 'note warn', 'Its place is unknown, so it has no pin.')); else if (PLACE[i.at[2]]) box.append(el('p', 'note warn', PLACE[i.at[2]]));
     if (i.tip) box.append(el('p', 'note', i.tip));
-    if (i.req && !/^(nothing|none)\.?$/i.test(i.req)) box.append(el('p', 'note', `Needed there: ${i.req}`));
+    if (i.asks) box.append(el('p', 'note', 'Needed there:'), ways(i.asks, '')); else if (i.req && !/^(nothing|none)\.?$/i.test(i.req)) box.append(el('p', 'note', `Needed there: ${i.req}`));
     box.append(fix);
     if (!i.route) { if (i.c === 'blocked') box.append(el('p', 'note', 'No route is drawn because the checker finds no way there yet.')); return; }
     for (const t of i.route.notes) box.append(el('p', 'note warn', t));
@@ -346,7 +366,7 @@
         t.append(el('span', '', { fight: 'Beat ', get: 'Pick up ' }[s.t] ? { fight: 'Beat ', get: /^Boss: /.test(s.text) ? 'Beat ' : i.shop && s.text === i.n ? 'Buy ' : 'Get ' }[s.t] + s.text.replace(/^Boss: /, '') : s.text));
         t.append(el('small', '', (s.room || s.area) + (s.next ? `, into ${s.next}` : '') + (s.t === 'fight' && s.elsewhere ? ' (not on this path, but it has to be beaten)' : '') + (s.at ? s.at[2] === 'exact' ? '' : ' (place not exact)' : ' (place unknown)')));
         if (s.how) t.append(el('small', 'how', s.how));
-        if (s.uses && s.uses.length) { const d = el('details'); d.append(el('summary', '', 'What this room asks'), el('div', '', s.uses.join(' · '))); d.onclick = (e) => e.stopPropagation(); t.append(d); }
+        if (s.uses && s.uses.length) { const d = el('details'); d.open = s.t === 'get'; d.append(el('summary', '', 'What this room asks'), ...s.uses.map((u, k) => ways(u, s.uses.length > 1 ? `Part ${k + 1} of ${s.uses.length}` : ''))); d.onclick = (e) => e.stopPropagation(); t.append(d); }
         li2.append(badge(s, false), t);
         li2.onclick = () => { const b = badges.find((q) => q.s === s); if (!b) return; map.setView(pt(b.spot[0], b.spot[1]), Math.max(map.getZoom(), 2.5), { animate: false }); if (!phone.matches) map.panBy([0, 0]); b.e.classList.add('flash'); };
         li2.onkeydown = (e) => { if (e.key === 'Enter') li2.click(); };

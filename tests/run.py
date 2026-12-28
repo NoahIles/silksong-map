@@ -109,6 +109,22 @@ def verdicts():
         return [s.get("how") or "" for l in i["route"]["legs"] for s in l["steps"] if s["scene"] == "Bellway_03"]
     for bench in ("Bellway_03", "Room_Forge"):
         got = how(bench); check(f"hidden way right of the Far Fields Bellway explained, from {bench}", any("pit" in h for h in got), got)
+    # Library_05: the block over the shaft moves only once the ladder below it is down, so the way to the shard is by a lower door until the save says both are done
+    def shard(ladder, block):
+        s = save(respawnScene="Song_Enclave", scenesVisited=["Tut_01", "Bonetown", "Library_04", "Library_05", "Library_06"], blackThreadWorld=True)
+        s["sceneData"]["persistentBools"]["serializedList"] = [{"SceneName": "Library_05", "ID": "attic_ladder", "Value": ladder}]
+        s["sceneData"]["persistentInts"] = {"serializedList": [{"SceneName": "Library_05", "ID": "Library Sliding Plat Tall", "Value": int(block)}]}
+        i = items(s)["Whispering Vaults - Mask Shard"]
+        return i["c"], i["route"]["legs"][-1]["steps"]
+    c, steps = shard(False, False); inn = steps[-1]["in"]
+    check("library shard, nothing hit: in by a lower door, told how", c == "reach" and inn[1] > 690 and "from below" in (steps[-1]["how"] or ""), (c, inn, steps[-1]["how"]))
+    c, steps = shard(True, True); inn = steps[-1]["in"]
+    check("library shard, block up: in by an upper door", c == "reach" and inn[1] < 670 and "from below" not in (steps[-1]["how"] or ""), (c, inn, steps[-1]["how"]))
+    # What a room asks: moves the save has first, none that adds nothing to another
+    asks = [u for i in act3.values() for l in i.get("route", {}).get("legs", []) for s in l["steps"] for u in s.get("uses", [])]
+    check("ways: some, each with moves, those at hand first", asks and all(u["any"] and all(r["m"] for r in u["any"]) and [r["no"] for r in u["any"]] == sorted(r["no"] for r in u["any"]) for u in asks), asks[:2])
+    last = [u for u in steps[-1]["uses"] if any(m["n"] == "Big block up" for r in u["any"] for m in r["m"])]
+    check("ways: Cling Grip to the left and the block, Silk Soar alone but not had", last and {"n": "Cling Grip", "i": "Cling Grip", "d": "left"} in last[0]["any"][0]["m"] and any([m["n"] for m in r["m"]] == ["Silk Soar"] and r["no"] == 1 for r in last[0]["any"]), last)
     # The Flea Caravan's pin follows the save, and isn't shown before the player has met it
     check("caravan not met: no pin", caravan(CaravanTroupeLocation=0) is None, caravan(CaravanTroupeLocation=0))
     for n, area in enumerate(("The Marrow", "Greymoor", "Blasted Steps", "Fleatopia")):

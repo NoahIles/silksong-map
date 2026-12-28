@@ -39,7 +39,7 @@ and `jq` on PATH, and uses `openssl` or fetches it).
 | `ss-check.py` | Checks the logic against the save: REACHABLE, TRICKY (needs precise movement), AFTER x (get x first), BLOCKED. Also a CLI: `./ss-save.sh \| ./ss-check.py Whiteward` |
 | `ss-map/ss-map.py` | Builds the route for each missing item and writes the page |
 | `ss-map/ss-text.py` | Item descriptions, read from your installed game when the page is drawn (`SSMAP_GAME` if it isn't in a Steam library) |
-| `ss-traders.py` | Optional, run once: cuts the shopkeepers' pictures from your installed game (usage in its docstring). Without it the page shows smaller ones, and an icon for Grindle and Shakra |
+| `ss-traders.py` | Optional, run once: cuts the shopkeepers' pictures and the ability icons from your installed game (usage in its docstring). Without it the page shows smaller shopkeepers, an icon for Grindle and Shakra, and abilities by name only |
 | `ss-map/page.*` | The page itself, on Leaflet |
 | `ss-map.sh` | Runs it all: decrypt, draw, publish, open |
 | `ss-assets.py` | Research tool: looks up names, text and scenes in the game's files |

@@ -55,9 +55,67 @@ def wiki(s, kind):
 def area(room):
     t = title(room.split("/")[0]); return t[0].upper() + t[1:]
 RAW = collections.defaultdict(list)
-for a, b, r in G["edges"]: RAW[a, b].append(r["raw"])
+for a, b, r in G["edges"]: RAW[a, b].append((r["raw"], r["dnf"]))
 KEY = re.compile(r"^have ((?:[A-Z][\w']* )*Key(?: of \w+)?)$", re.I)
 USES = re.compile(r"^(nothing|none|have |unlock )", re.I)
+
+
+# A requirement's moves, for the table of ways. Anything the player always has (ledge grabs, attacks, swimming) isn't shown.
+MOVES = {"proficient-movement": "Precise jumps", "enemy-type-pogo": "Bounce off an enemy", "naked-pogo": "Bounce off something", "drill-crystal-pogo": "Bounce off a crystal", "rosary-cannon-pogo": "Bounce off a rosary cannon",
+         "air-bind-stall": "Bind in the air", "heal-stall": "Bind in the air", "enemy-damage-boost": "Take a hit", "damage-boost": "Take a hit", "hazard-respawn": "Let a hazard put you back"}
+WHAT = {"switch": "Switch hit", "blockade": "Wall or barrier broken", "logic-point": "Block moved", "lock": "Door unlocked", "bench": "Bench reached", "travel": "Station open"}
+
+
+def move(a, got):
+    """One term as {n: name, i: icon, d: direction, x: times, no: 1 if the save lacks it}, None if it needn't be said."""
+    p = a.split(":")
+    if p[0] == "event":
+        if C.OWNED.get(a): return None
+        label, kind, _ = C.EVENT.get(a, ("", "", ""))
+        if a in C.SWITCH: return {"n": C.SWITCH[a][0]}
+        return {"n": re.sub(r"^Boss: |^[^:]*: | boss fight$", "", label, flags=re.I).strip() + " beaten" if kind in ("boss", "miniboss") else "Fight won" if kind in ("gauntlet", "enemy") else WHAT.get(kind, "Something done first")} | ({} if a in got else {"no": 1})
+    if p[0] == "macro" and p[1] == "spike-pogo": return {"n": "Bounce off spikes"}
+    if p[0] == "count" and C.COUNT.get(p[1], 0) < int(p[2]): return {"n": f"{p[2]} {p[1].replace('-', ' ')}", "no": 1}
+    if p[0] == "mapper" and p[1] in MOVES: return {"n": MOVES[p[1]]}
+    item = C.atom(a, 9)[1]
+    if not item: return None
+    out = {"n": item.removeprefix("Crest: "), "i": item} | ({} if C.HAVE.get(item) else {"no": 1})
+    if p[1].endswith("-pogo") or p[1] == "voltvessel-water-pogo": out["n"] += " bounce"
+    elif p[1].endswith("-stall"): out["n"] += " in the air"
+    elif p[1].endswith("-needle-strike"): out["n"] += " Needle Strike"
+    if p[0] == "mapper" and p[2:] and p[2] in ("left", "right", "both"): out["d"] = p[2]
+    if p[0] == "mapper" and p[3:] and p[3].isdigit() and int(p[3]) > 1: out["x"] = int(p[3])
+    return out
+
+
+def ways(dnf, got):
+    """The ways to meet a requirement, for the page: {all: moves every way needs, any: [{m: moves, no, hard}]}, or None if nothing is asked.
+
+    Ways that take harder tricks than the verdicts allow are left out, and so is a way that only adds to another."""
+    key = id(dnf), frozenset(a for c in dnf or [] for a in c if a in got)
+    if key not in WAYS: WAYS[key] = _ways(dnf or [], got)
+    return WAYS[key]
+
+
+WAYS = {}
+def _ways(dnf, got):
+    seen = {a: (0 if a.startswith("event:") else C.atom(a, 9)[0], (m := move(a, got)) and tuple(sorted(m.items()))) for a in {a for c in dnf for a in c}}
+    rows = {}                                                # moves -> the easiest tier they do at
+    def add(ms, t): rows[ms] = min(t, rows.get(ms, t))
+    for clause in dnf:
+        tiers = [seen[a][0] for a in clause]
+        if None not in tiers and max(tiers, default=0) < 2: add(frozenset(seen[a][1] for a in clause if seen[a][1]), max(tiers, default=0))
+    turned = lambda m: tuple(kv for kv in m if kv[0] != "d")
+    for ms, t in list(rows.items()):                         # left or right: either will do
+        for m in ms:
+            if ("d", "left") in m and (o := rows.get(ms - {m} | {tuple(("d", "right") if kv == ("d", "left") else kv for kv in m)})) is not None: add(ms - {m} | {turned(m)}, max(t, o))
+    if not rows or frozenset() in rows: return None
+    full = {ms: ms | {turned(m) for m in ms} for ms in rows}
+    rows = {ms: t for ms, t in rows.items() if not any(o != ms and u <= t and o <= full[ms] for o, u in rows.items())}
+    both = frozenset.intersection(*rows) if len(rows) > 1 else frozenset()
+    show = lambda ms: sorted(map(dict, ms), key=lambda m: ("i" not in m, m["n"], m.get("d", "")))
+    out = [{"m": show(ms - both), "no": sum(("no", 1) in m for m in ms), "hard": t} for ms, t in rows.items()]
+    return {"all": show(both), "any": sorted(out, key=lambda r: (r["no"], r["hard"], len(r["m"]), json.dumps(r["m"])))}
 
 
 def way_out(p):
@@ -74,9 +132,14 @@ def way_out(p):
 HOW = {("far-fields/far-fields-bellway#bellway", "far-fields/far-fields-bellway#right-exit-area"):
        "The way right is hidden under the floor. Drop into the open pit right of the Bellway platform and go right through the bells, under the ledge. "
        "Break the blast rock in the floor with a downward attack, float up the shaft on its wind, cross right over the thorns on the platforms, then drop down the next shaft to the exit."}
+_L = "whispering-vaults/whispering-vaults-east-to-west#"
+HOW[_L + "bottom", _L + "shard"] = ("Come in by a lower door: from the upper hallway the big block is the floor, and it only moves when hit from below. In the lower corridor, hit the hatch in the ceiling "
+    "(just left of the middle) with an upward attack, and a ladder drops. Climb to the hidden room above. The big block closes the shaft in its ceiling, just right of the ladder: hit it from below and it shoots up past the upper hallway. "
+    "Climb the shaft, cling to the block's right side, climb over its top and go left. The shard is in the glass lamp hanging there: break it.")
+HOW[_L + "top", _L + "shard"] = "The big block is up: cling to its right side, climb over its top and go left. The shard is in the glass lamp hanging there: break it."
 
 
-def steps_of(nodes, final, item):
+def steps_of(nodes, final, item, got):
     """Turns a node path into numbered steps: go (a door), ride, fight, get."""
     rooms = []                                              # [(room id, [clauses], [raw requirements])]
     for i, (n, clause) in enumerate(nodes):
@@ -86,8 +149,8 @@ def steps_of(nodes, final, item):
         if clause:                                          # met on the way in, or inside this room
             rooms[-1]["ev"] |= clause[0]
             if nodes[i - 1][0].split("#")[0] == r:
-                rooms[-1]["keys"] += [m[1] for x in RAW[nodes[i - 1][0], n] if (m := KEY.match(x))]
-                rooms[-1]["uses"] += [x for x in RAW[nodes[i - 1][0], n] if x and not USES.match(x)]
+                rooms[-1]["keys"] += [m[1] for x, _ in RAW[nodes[i - 1][0], n] if (m := KEY.match(x))]
+                rooms[-1]["uses"] += [y for x, dnf in RAW[nodes[i - 1][0], n] if x and not USES.match(x) and (y := ways(dnf, got)) and y not in rooms[-1]["uses"]]
     if rooms[-1]["id"].startswith("wish-menus/") and rooms[1:]: rooms[-2]["ev"] |= rooms.pop()["ev"]      # a wish board: the step is in the room it hangs in
     rooms[-1]["ev"] |= set(final)
     out, seen = [], set()
@@ -106,7 +169,7 @@ def steps_of(nodes, final, item):
             if s and ((bid and C.done(s, bid)) or (flag and C.g(flag))): continue     # already open
             out.append({"t": "use", "text": f"Use {key} on the lock", "scene": scene, "area": area(r["id"]), "at": at or None})
         fights(r)
-        base = {"scene": scene, "room": G["rooms"][r["id"]], "area": area(r["id"]), "in": prev_in, "uses": sorted(set(r["uses"]))[:3], "how": HOW.get((r["first"], r["last"]))}
+        base = {"scene": scene, "room": G["rooms"][r["id"]], "area": area(r["id"]), "in": prev_in, "uses": r["uses"], "how": HOW.get((r["first"], r["last"]))}
         prev_in = None
         if nx is None:
             l = GEO["loc"].get(item)
@@ -139,7 +202,7 @@ def route(name, text, node, st, w):
         if not n: return None
         nodes = C.walk(n, state, w, start)
         final = next((c[0] for nd, cl in w.checks[target] if nd == n for c in cl if c[0] <= state[1] and c[1] <= state[2]), ())
-        return {"to": target, "ok": not start or nodes[0][0] in start, "steps": steps_of(nodes, final, target), "n": len(nodes), "node": n}
+        return {"to": target, "ok": not start or nodes[0][0] in start, "steps": steps_of(nodes, final, target, state[1]), "n": len(nodes), "node": n}
     keys = [n for n in w.checks if "Simple Key" in n and not C.taken(n)]
     metal = [n for n in w.checks if C.METAL.search(n) and not C.taken(n)]
     while first:
@@ -218,7 +281,7 @@ def items():
         elif w and not k and (w["state"] == "offered" or p.get("free")): k = KINDS[1]
         if not k: continue
         tk = C.taken(n); l = GEO["loc"].get(n)
-        it = {"n": n, "k": k[0], "at": l and l[1:], "scene": l and l[0], "area": area(C.CHECKS[n][0][0]), "req": C.CHECKS[n][0][2], "sure": tk is not None, "tip": TIPS.get(n)}
+        it = {"n": n, "k": k[0], "at": l and l[1:], "scene": l and l[0], "area": area(C.CHECKS[n][0][0]), "req": C.CHECKS[n][0][2], "asks": None, "sure": tk is not None, "tip": TIPS.get(n)}
         if w: it["for"] = [x["name"] for x, _ in on]
         if n in ends: it |= {"for": [ends[n]["name"]], "sure": True}; tk = False
         s = subject(n, k[0]); own = n in ends or (p and "check" not in p)
@@ -235,6 +298,7 @@ def items():
                 a = "Accept: " + w["name"]; it |= {"v": f"ACCEPT FIRST: {w['name']}, from {w['giver'][0]}", "c": "accept"}
                 va, na, sa, wa = C.verdict(lambda wd: wd.checks[a]); it["route"] = route(a, va, na, sa, wa)
             elif node: it["route"] = route(n, v, node, st, wd)
+            if (a := ways(C.CHECKS[n][0][1], st[1] if st else ())) and len(a["any"]) > 1: it["asks"] = a
             if w and w.get("order") and it["c"] in ("reach", "tricky") and (before := next((q["n"] for q in w["parts"][:w["parts"].index(p)] if not C.taken(q["n"])), None)): it |= {"v": f"AFTER {before}", "c": "after"}
             if (wi := C.wish(n)) and node: it |= {"c": "wish", "wish": wi}      # ponytail: a blocked wish stays blocked
         out.append(it)
@@ -307,6 +371,12 @@ if __name__ == "__main__":
     D["icons"] = {k[1]: "data:image/png;base64," + b64(f"{art}/pins/{k[1]}.png") for k in KINDS} | {k: "data:image/png;base64," + b64(f"{art}/pins/{f}.png") for k, f in
                   (("bench", "Benches"), ("bellway", "Bellways"), ("ventrica", "Ventrica"), ("Hermit's Soul", "Bellhermit Soul"), ("Architect's Melody", "Architect Melody"), ("Vaultkeeper's Melody", "Vaultkeeper Melody"), ("rosaries", "Rosaries"), ("craftmetal", "Craftmetal"), ("oil", "Pale Oil"), ("trader", "Merchants"))}
     D["icons"]["caravan"] = "data:image/webp;base64," + b64(f"{art}/fleamaster.webp")
+    names, stack = set(), [D["items"]]                       # the game's icon of each move in a table of ways, if ss-traders.py has cut them; else the page has just the name
+    while stack:
+        x = stack.pop()
+        if isinstance(x, dict): names |= {x["i"]} if "i" in x and "n" in x and isinstance(x["i"], str) else set(); stack += x.values()
+        elif isinstance(x, list): stack += x
+    D["moves"] = {n: "data:image/webp;base64," + b64(f) for n in names if os.path.exists(f := os.path.expanduser(f"~/.local/share/silksong-map/moves/{slug(n.replace(':', ''))}.webp"))}
     D["traders"] = {}                                        # the game's own art if ss-traders.py has cut it, else the small figures from the build
     for v in {i["shop"]["by"] for i in D["items"] if i["shop"]}:
         f = next((f for d in (os.path.expanduser("~/.local/share/silksong-map/traders"), f"{art}/traders") if os.path.exists(f := f"{d}/{v}.webp")), None)

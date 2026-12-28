@@ -50,6 +50,7 @@ QUESTS = {n for n, d in saved("QuestCompletionData").items() if d["IsCompleted"]
 BAG = {n: d["Amount"] for n, d in saved("Collectables").items()}
 BOOLS = {(b["SceneName"].lower(), b["ID"]): b["Value"] for b in S["sceneData"]["persistentBools"]["serializedList"]}
 done = lambda scene, i: bool(BOOLS.get((scene.lower(), i)))
+INTS = {(b["SceneName"].lower(), b["ID"]): b["Value"] for b in (S["sceneData"].get("persistentInts") or {}).get("serializedList", [])}
 # The coral wall under Pre Last Judge Room's top exit only breaks for someone who came in from the top (its "Direction
 # Control" in coral_32.bundle). The logic lets you go up through it from either side, so shut that way until it is broken.
 if not done("Coral_32", "Coral Crust Wall Tall"):
@@ -392,27 +393,37 @@ def shut(a, b, events):
 
 
 SEEN = {s.lower() for s in P["scenesVisited"]}
+# Switches the save can tell on or off: event -> (what it is, is it done?). A path has to pass by one that isn't done before a way it opens.
+# ponytail: one room so far, add a row when a route is found to skip a switch.
+SWITCH = {"event:mapper/be0fea63-a83e-45b9-a3e0-0fb069abc886": ("Ladder down", done("Library_05", "attic_ladder")),
+          "event:mapper/2bcd3044-2e86-4845-87d5-6b0f8a41becf": ("Big block up", INTS.get(("library_05", "Library Sliding Plat Tall"), 0) == 1)}
+TODO = {e for e, (_, on) in SWITCH.items() if not on}
+TODO_AT = {EVENT[e][2] for e in TODO}
 
 
 def walk(node, st, w, start=None):
     """[(node, clause used to get there or None)] from `start` nodes (default: the last bench; the game's start if the logic has no room for it)."""
     _, got, items = st
-    ok = lambda a, b, cl: next((c for c in cl if c[0] <= got and c[1] <= items and not shut(a, b, c[0])), None)
+    ok = lambda a, b, cl, hit: next((c for c in cl if c[0] <= got and c[1] <= items and c[0] & TODO <= hit and not shut(a, b, c[0])), None)
+    def at(n, hit):                                          # a place, and the switches of TODO hit by then, with those within reach there
+        while n in TODO_AT and (more := {i for i, cl in w.events.get(n, ()) if i in TODO and i not in hit and ok(n, n, cl, hit)}): hit = hit | more
+        return n, hit
     if start is None:
         here = {c[0].split("#")[0] for n, v in CHECKS.items() if G["locations"].get(n, {}).get("scene") == P["respawnScene"] for c in v}
         start = [n for n in st[0] if n.split("#")[0] in here]
-    came = {n: None for n in start}
-    q = deque(came)
-    while q and node not in came:
-        n = q.popleft()
-        for b, cl in w.edges.get(n, ()):
-            c = b not in came and ok(n, b, cl)
-            if c: came[b] = (n, c); q.append(b)
-    if node not in came: came = st[0]
-    out, n = [], node
+    came = {at(n, frozenset()): None for n in start}
+    q, end = deque(came), next((s for s in came if s[0] == node), None)
+    while q and not end:
+        s = q.popleft()
+        for b, cl in w.edges.get(s[0], ()):
+            if (c := ok(s[0], b, cl, s[1])) and (t := at(b, s[1])) not in came:
+                came[t] = (s, c); q.append(t)
+                if b == node: end = t; break
+    if not end: came, end = {(n, None): v and ((v[0], None), v[1]) for n, v in st[0].items()}, (node, None)
+    out, n = [], end
     while n:
         step = came[n]
-        out.append((n, step and step[1]))
+        out.append((n[0], step and step[1]))
         n = step and step[0]
     return out[::-1]
 
