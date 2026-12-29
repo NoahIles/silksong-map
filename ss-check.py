@@ -24,6 +24,9 @@ W = json.load(open(os.path.join(os.path.dirname(os.path.realpath(__file__)), "lo
 WISHES = W["wishes"]
 NODES = {}                                                   # a place known only by its room counts as reached at any spot of the room
 for n in sorted({n for a, b, _ in G["edges"] for n in (a, b)} | {c[1] for c in G["checks"]}): NODES.setdefault(n.split("#")[0], []).append(n)
+SEA = "#sea"                                                 # ends the places of Sea of Sorrow: known by scene and position only, the logic has no rooms there
+sea = lambda n: all(c[0].endswith(SEA) for c in CHECKS[n])
+NOROUTE = "NO ROUTE: the logic has no Sea of Sorrow rooms"
 for w in WISHES:
     for k in ("giver", "hand"): w[k] = W["givers"].get(w[k], w[k]) if isinstance(w.get(k), str) else w.get(k)
     for p in w["parts"]:
@@ -31,6 +34,8 @@ for w in WISHES:
         p["n"] = p.get("n") or p["check"]
     for k, at in (("Accept", w["giver"]), ("Hand in", w["hand"] or w["giver"])):
         if at: G["checks"].append([f"{k}: {w['name']}", at[4], {"raw": "", "dnf": [[]]}])
+for c in G["checks"]:
+    if c[1].endswith(SEA): G["rooms"].setdefault(r := c[1].split("#")[0], r.split("/")[1].replace("-", " ").title())
 for c in G["checks"]:
     if c[0] == "Everbloom": c[2]["raw"] = "Act 3, Silk Soar and three of the four Old Hearts"
     if c[0] == "Bone Bottom - Spool Fragment": c[2] = {"raw": "Act 3", "dnf": [["state:act-3"]]}  # Noah, 2026-12-22; no such gate found in the scene files
@@ -460,6 +465,7 @@ def standing(w):
     if unmet: return "later", "; ".join(unmet)
     if not w["giver"]: return "later", "the story to get there"
     who, *_, node = w["giver"]                               # a wish board is a menu of its own in the logic, with what it takes to use it
+    if node.endswith(SEA): return "offered", None
     if node not in GIVER: GIVER[node] = verdict(lambda _: [(node, [(frozenset(), frozenset())])])[0]
     v = GIVER[node]
     return ("offered", None) if v[:5] in ("REACH", "TRICK") else ("later", f"a way to {who} ({v[0] + v[1:].lower() if v.startswith('AFTER') else v.removeprefix('BLOCKED: ')})")
@@ -475,7 +481,7 @@ def targets(q):
 def show(q):
     hits = list(targets(q))
     for n, t, raw in hits:
-        v, node, st, w = verdict(t)
+        v, node, st, w = (NOROUTE, None, None, None) if sea(n) else verdict(t)
         l, tk = G["locations"].get(n, {}), taken(n)
         print(f"{n}  [{l.get('scene', G['rooms'][CHECKS[n][0][0].split('#')[0]])}]  " +
               ("ALREADY TAKEN" if tk else v + ("" if tk is False else "  (save can't say if taken)")))

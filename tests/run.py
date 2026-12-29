@@ -169,7 +169,18 @@ def verdicts():
     check("each quest in one wish", len(names) == len(set(names)), sorted(n for n in names if names.count(n) > 1))
     loc = json.load(gzip.open(os.environ["SSMAP_DATA"] + "/geo.json.gz"))["loc"]
     lost = [p.get("n") or p["check"] for w in data for p in w["parts"] if (p.get("n") or p["check"]) not in loc]
-    check("every part has a place, but for the Bell Eater's undrawn arena", lost == ["Boss: Bell Eater"], lost)
+    check("every part has a place, but for the Bell Eater's and Hatchery Rock's, which the map doesn't draw", lost == ["Boss: Bell Eater", "Hatchery Rock's treasure"], lost)
+    # Sea of Sorrow: pins, but never a verdict or a route the logic can't back
+    bay = quests("Bay Gull Eggs", "Courier Bay Access Pt2", over=("Bay Donation 1", "Courier Bay Access"), blackThreadWorld=True, bayIntroSequenceCompleted=True, bag={"Bay Gull Egg": 1})
+    bay["sceneData"]["persistentBools"]["serializedList"] = [{"SceneName": "Bay_02", "ID": "Collectable Item Pickup Egg (4)", "Value": True}]
+    got, w = items(bay), wishes(bay)
+    check("bay wishes: states", {n: w.get(n, {}).get("state") for n in ("Egg Gathering", "Mercy for the Scoured", "Retrieve Squib Jigs", "The Forgotten Sea", "Sea of Sorrow")} ==
+          {"Egg Gathering": "open", "Mercy for the Scoured": "done", "Retrieve Squib Jigs": "offered", "The Forgotten Sea": "open", "Sea of Sorrow": "later"}, sorted(w))
+    check("bay wishes: 1 of 6 eggs", w.get("Egg Gathering", {}).get("n") == 1 and got.get("Groll Egg #5", {}).get("c") == "taken", w.get("Egg Gathering"))
+    check("Reeler's Rite: not called on offer before Scratch offers it", w.get("Reeler's Rite", {}).get("state") == "later", w.get("Reeler's Rite"))
+    egg = got.get("Groll Egg #2", {}); check("bay: a pin and no route", egg.get("c") == "noroute" and egg["at"][2] == "exact" and "route" not in egg, egg)
+    check("bay: handed in at Bellhart, with a route", got.get("Hand in: The Forgotten Sea", {}).get("c") == "reach", got.get("Hand in: The Forgotten Sea"))
+    check("bay never found: no pins there", not any(i["c"] == "noroute" for i in stays.values()), [n for n, i in stays.items() if i["c"] == "noroute"])
     return failed
 
 

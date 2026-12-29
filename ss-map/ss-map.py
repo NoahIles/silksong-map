@@ -291,15 +291,15 @@ def items():
         if tk: it |= {"v": "Already taken", "c": "taken"}
         elif w and w["state"] == "later" and not free: it |= {"v": f"BLOCKED: the wish {w['name']} waits for {w['why']}", "c": "blocked"}
         else:
-            v, node, st, wd = C.verdict(lambda wd, n=n: wd.checks[n])
-            it |= {"v": v, "c": {"REACH": "reach", "TRICK": "tricky", "AFTER": "after", "BLOCK": "blocked"}[v[:5]]}
-            if w and w["state"] == "later" and k is KINDS[1] and it["c"] == "blocked": continue      # nothing to do for it yet
-            if not free and it["c"] in ("reach", "tricky"):     # there is a way to it, but nothing to get before the wish is accepted: go there first
+            v, node, st, wd = (C.NOROUTE, None, None, None) if C.sea(n) else C.verdict(lambda wd, n=n: wd.checks[n])
+            it |= {"v": v, "c": {"NO RO": "noroute", "REACH": "reach", "TRICK": "tricky", "AFTER": "after", "BLOCK": "blocked"}[v[:5]]}
+            if w and w["state"] == "later" and k is KINDS[1] and it["c"] in ("blocked", "noroute"): continue      # nothing to do for it yet
+            if not free and it["c"] in ("reach", "tricky", "noroute"):     # there is a way to it, but nothing to get before the wish is accepted: go there first
                 a = "Accept: " + w["name"]; it |= {"v": f"ACCEPT FIRST: {w['name']}, from {w['giver'][0]}", "c": "accept"}
-                va, na, sa, wa = C.verdict(lambda wd: wd.checks[a]); it["route"] = route(a, va, na, sa, wa)
+                if not C.sea(a): va, na, sa, wa = C.verdict(lambda wd: wd.checks[a]); it["route"] = route(a, va, na, sa, wa)
             elif node: it["route"] = route(n, v, node, st, wd)
             if (a := ways(C.CHECKS[n][0][1], st[1] if st else ())) and len(a["any"]) > 1: it["asks"] = a
-            if w and w.get("order") and it["c"] in ("reach", "tricky") and (before := next((q["n"] for q in w["parts"][:w["parts"].index(p)] if not C.taken(q["n"])), None)): it |= {"v": f"AFTER {before}", "c": "after"}
+            if w and w.get("order") and it["c"] in ("reach", "tricky", "noroute") and (before := next((q["n"] for q in w["parts"][:w["parts"].index(p)] if not C.taken(q["n"])), None)): it |= {"v": f"AFTER {before}", "c": "after"}
             if (wi := C.wish(n)) and node: it |= {"c": "wish", "wish": wi}      # ponytail: a blocked wish stays blocked
         out.append(it)
     return out

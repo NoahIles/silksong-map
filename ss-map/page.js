@@ -4,7 +4,7 @@
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
   const VERDICT = { reach: ['Reachable', 'You can get this now.'], tricky: ['Tricky', 'Needs precise movement or an easy skip.'], after: ['After another pickup', ''],
     accept: ['Accept the wish first', 'Nothing to get there before you accept the wish. The route goes to where it is given.'],
-    wish: ['Wish reward', 'Given for finishing a wish, not picked up here. The route goes to where it is handed over.'], blocked: ['Blocked', ''], taken: ['Taken', ''] };
+    wish: ['Wish reward', 'Given for finishing a wish, not picked up here. The route goes to where it is handed over.'], noroute: ['No route known', 'The pin is where the game puts it, but the route checker has no Sea of Sorrow rooms: it can\'t say how to get there, or whether you can yet.'], blocked: ['Blocked', ''], taken: ['Taken', ''] };
   const phone = matchMedia('(max-width: 760px)');
   const pt = (x, y) => L.latLng(-y, x);
 
@@ -64,7 +64,7 @@
   if (bench.at) L.marker(pt(bench.at[0], bench.at[1]), { pane: 'line', interactive: false, icon: L.divIcon({ className: '', iconSize: [0, 0], html: `<div class="here">${phone.matches ? 'Bench' : 'Your last bench'}</div>` }) }).addTo(map);
 
   /* ── Pins ── */
-  const on = { v: new Set(['reach', 'tricky', 'after', 'accept', 'wish', 'blocked']), k: new Set(D.kinds.filter((k) => k[2]).map((k) => k[0])) };
+  const on = { v: new Set(['reach', 'tricky', 'after', 'accept', 'wish', 'noroute', 'blocked']), k: new Set(D.kinds.filter((k) => k[2]).map((k) => k[0])) };
   const iconOf = (i) => D.icons[i.n] || D.icons[D.kinds.find((k) => k[0] === i.k)[1]];
   const PLACE = { room: 'Only the room is known, so the pin is in its middle.', off: 'The game has it outside the shape the map draws for its room, so this spot is approximate.', door: 'It is inside a room the map doesn\'t draw, so the pin is at that room\'s door.' };
   const pins = L.layerGroup().addTo(map);
@@ -112,7 +112,7 @@
   function wishRow(w) {   // one line of the log; on an item's page it leads to the wish
     const b = el('button', `row wish w-${w.state}${w === wish ? ' on' : ''}`), t = el('span', '', w.name), next = [...w.num.keys()][0], a = (s) => s && t.append(el('small', '', s));
     if (w.story) a('Main story');
-    if (w.state === 'offered') a(`From ${w.giver}`); else if (w.state === 'later') a(`Waits for ${w.why}`); else if (w.state === 'done') a(w.reward && `Reward: ${w.reward}`); else if (!next) a(w.note || 'Nothing to reach for it yet');
+    if (w.state === 'offered') a(`From ${w.giver}`); else if (w.state === 'later') a(`Waits for ${w.why}`); else if (w.state === 'done') a(w.reward && `Reward: ${w.reward}`); else if (!next) a(w.todo.some((i) => i.c === 'noroute') ? 'On the map, no route known' : w.note || 'Nothing to reach for it yet');
     if (next && w.state !== 'offered') a(`${w.state === 'later' ? 'You can already get' : 'Next'}: ${endOf(next) ? `hand it in to ${w.hand}` : next.n}, ${steps(next)}`);
     b.append(el('i', 'g'), t, bar(w)); b.onclick = () => show(w === wish && !picked ? null : w, null); return b;
   }
@@ -340,7 +340,7 @@
     if (!i) { if (wish) wishPage(box, wish); return; }
     const back = el('button', 'back', 'Close'); back.onclick = () => show(null, null);
     if (wish) { const b = el('button', 'back to', `\u2039 ${wish.name}`); b.setAttribute('aria-label', `Back to ${wish.name}`); b.onclick = () => pick(null); box.append(back, b); }
-    const v = el('div', `verdict c-${i.c}`); v.append(el('i', 'g'), el('span', '', ['reach', 'tricky', 'wish', 'accept'].includes(i.c) ? VERDICT[i.c][0] : i.v[0] + i.v.slice(1).replace(/^(FTER|LOCKED)/, (m) => m.toLowerCase())));
+    const v = el('div', `verdict c-${i.c}`); v.append(el('i', 'g'), el('span', '', ['reach', 'tricky', 'wish', 'accept', 'noroute'].includes(i.c) ? VERDICT[i.c][0] : i.v[0] + i.v.slice(1).replace(/^(FTER|LOCKED)/, (m) => m.toLowerCase())));
     if (!wish) box.append(back);
     box.append(el('h2', '', i.n), v);
     if (i.shop) box.append(trader(i));
