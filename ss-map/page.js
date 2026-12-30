@@ -61,7 +61,7 @@
   const caravan = D.caravan && L.marker(pt(...D.caravan.at), { zIndexOffset: 500, riseOnHover: true, keyboard: false, icon: L.divIcon({ className: '', iconSize: [48, 48], iconAnchor: [24, 80], html: `<div class="caravan"><img alt="Flea Caravan" src="${D.icons.caravan}"></div>` }) })
     .bindTooltip(`<b>Flea Caravan</b><span>Now at ${D.caravan.area}</span>`, { direction: 'top', offset: [0, -80] }).addTo(map);   // held above its place, clear of the pins there
   const bench = D.save.bench;
-  if (bench.at) L.marker(pt(bench.at[0], bench.at[1]), { pane: 'line', interactive: false, icon: L.divIcon({ className: '', iconSize: [0, 0], html: `<div class="here">${phone.matches ? 'Bench' : 'Your last bench'}</div>` }) }).addTo(map);
+  if (bench.at) L.marker(pt(bench.at[0], bench.at[1]), { interactive: false, zIndexOffset: 1000, icon: L.divIcon({ className: '', iconSize: [0, 0], html: `<div class="here">${phone.matches ? 'Bench' : 'Your last bench'}</div>` }) }).addTo(map);
 
   /* ── Pins ── */
   const on = { v: new Set(['reach', 'tricky', 'after', 'accept', 'wish', 'noroute', 'blocked']), k: new Set(D.kinds.filter((k) => k[2]).map((k) => k[0])) };
@@ -117,7 +117,7 @@
     b.append(el('i', 'g'), t, bar(w)); b.onclick = () => show(w === wish && !picked ? null : w, null); return b;
   }
   function wishPage(box, w) {
-    const close = el('button', 'back', 'Close'), v = el('div', `verdict w-${w.state}`); close.onclick = () => show(null, null);
+    const close = el('button', 'back close', 'Close'), v = el('div', `verdict w-${w.state}`); close.onclick = () => show(null, null);
     v.append(el('i', 'g'), el('span', '', STANDS[w.state]), bar(w)); box.append(close, el('h2', '', w.name), v, el('p', '', w.asks));
     if (w.why) box.append(el('p', 'note warn', `Waits for ${w.why}.`));
     const part = (i, had) => {
@@ -158,7 +158,7 @@
     }
     for (const g of groups) g.forEach((i, n) => {
       const d = el('div', `pin c-${i.c}${i.at[2] === 'exact' ? '' : ' approx'}${i === picked ? ' on' : ''}`);
-      d.style.setProperty('--s', size + 'px');
+      d.style.setProperty('--s', size + 'px'); d.item = i;
       d.innerHTML = `<img alt="" src="${iconOf(i)}"><i class="g"></i>`;
       if (wish && !picked) { const e = el('span', 'tag', (i.c === 'taken' ? '\u2713 ' : '') + (endOf(i) || i.n)), n = wish.num.get(i); if (n) d.append(el('b', 'num', n)); if (!/#\d+$/.test(i.n)) { d.append(e); tags.push({ e }); } }   // a numbered name says nothing the pin doesn't
       const tip = el('div'); tip.append(el('b', '', i.n), el('span', '', i.v)); if (i.for) tip.append(el('span', 'for', `For ${i.for.join(', ')}`)); if (i.shop) tip.append(price(i.shop));
@@ -269,10 +269,39 @@
     }
   }
   map.on('zoomend', () => { placeBadges(); drawPins(); });
+  map.on('click', (e) => {   // a finger is wider than a pin: a near miss takes the nearest one
+    if ($('#more').open && phone.matches) { $('#more').open = false; return; }
+    if (picked || !matchMedia('(pointer: coarse)').matches) return;
+    const { clientX: x, clientY: y } = e.originalEvent, away = (p) => { const r = p.getBoundingClientRect(); return Math.hypot(r.x + r.width / 2 - x, r.y + r.height / 2 - y); };
+    const [p] = [...document.querySelectorAll('.pin')].filter((q) => !q.item.bare).sort((a, b) => away(a) - away(b));
+    if (p && away(p) < 26) pick(p.item);
+  });
+
+  /* ── The phone's sheet: the list or the open page, at one of three heights ── */
+  const SHEET = ['low', 'half', 'tall'], LOW = 56, tall = (n) => [LOW, innerHeight * .46, innerHeight * .88][n];
+  let level = 1;
+  function setSheet(n) { level = n; document.body.style.removeProperty('--sheet'); SHEET.forEach((c, k) => document.body.classList.toggle(c, k === n)); }
+  const cover = () => tall(Math.min(level, 1));   // how much of the map it hides; at its tallest there is no map to speak of
+  let drag = null;
+  for (const e of [$('#grip'), $('#list header')]) {
+    e.onpointerdown = (v) => { if (phone.matches && v.isPrimary) { drag = { y: v.clientY, h: $('#list').offsetHeight, by: 0 }; e.setPointerCapture(v.pointerId); } };
+    e.onpointermove = (v) => {
+      if (!drag) return;
+      drag.by = drag.y - v.clientY; if (Math.abs(drag.by) < 6) return;
+      document.body.classList.add('dragging'); document.body.style.setProperty('--sheet', Math.max(LOW, Math.min(tall(2), drag.h + drag.by)) + 'px');
+    };
+    e.onpointerup = e.onpointercancel = () => {   // to the nearest height, leaning the way it was pulled
+      if (!drag) return;
+      const { h, by } = drag; drag = null; document.body.classList.remove('dragging'); if (Math.abs(by) < 6) return;
+      const to = h + by + Math.sign(by) * 70; setSheet([0, 1, 2].sort((a, b) => Math.abs(tall(a) - to) - Math.abs(tall(b) - to))[0]); pulled = true; setTimeout(() => { pulled = false; }, 50);
+    };
+    e.onclick = () => { if (phone.matches && !pulled) setSheet(level === 1 ? 0 : 1); };
+  }
+  let pulled = false;   // the click that ends a pull is not a tap
   function fit(b, max = 2.6) {
     const own = picked || wish, d = $('#detail').getBoundingClientRect(), beside = innerWidth > 1250;   // the detail panel is over the list, or across from it
     const named = wish && !picked, side = named ? 60 : 30, left = phone.matches ? side : Math.max($('#list').getBoundingClientRect().right, beside ? 0 : d.right) + side, right = phone.matches ? side : beside && own ? 440 : named ? 70 : 40;
-    map.fitBounds(b, { paddingTopLeft: [left, own ? 70 : 24], paddingBottomRight: [right, phone.matches ? map.getSize().y * .46 + (named ? 50 : 30) : named ? 50 : own ? 90 : 24], maxZoom: max, animate: false });
+    map.fitBounds(b, { paddingTopLeft: [left, own ? 70 : 24], paddingBottomRight: [right, phone.matches ? cover() + (named ? 50 : 30) : named ? 50 : own ? 90 : 24], maxZoom: max, animate: false });
   }
 
   /* ── Feedback: hands the note and what's on screen to a Claude session, which the player still has to send.
@@ -309,7 +338,7 @@
     const was = picked || wish; wish = w; picked = i; location.replace('#' + encodeURIComponent([w && `wish:${w.name}`, i && i.n].filter(Boolean).join('|')));
     if (w && !was) $('#more').open = false;   // the filters don't touch a wish's pins, only cover them
     if (!i) marks.clearLayers();
-    document.body.classList.toggle('wishing', !!w);
+    document.body.classList.toggle('wishing', !!w); if (w || i) setSheet(1);
     drawRoute(i); detail(); drawPins(); rows();
     const f = w || i ? $('#detail') : was && [...$('#list').querySelectorAll('[data-n]')].find((r) => r.offsetParent && r.dataset.n === (was.name || was.n)); if (f) f.focus({ preventScroll: true });   // the button pressed is gone or covered: keep the keyboard's place
     if (w && !i && move) frame(w);
@@ -338,7 +367,7 @@
   function detail() {
     const box = $('#detail'), i = picked; $('#rows').before(fix); box.hidden = !i && !wish; box.replaceChildren();
     if (!i) { if (wish) wishPage(box, wish); return; }
-    const back = el('button', 'back', 'Close'); back.onclick = () => show(null, null);
+    const back = el('button', 'back close', 'Close'); back.onclick = () => show(null, null);
     if (wish) { const b = el('button', 'back to', `\u2039 ${wish.name}`); b.setAttribute('aria-label', `Back to ${wish.name}`); b.onclick = () => pick(null); box.append(back, b); }
     const v = el('div', `verdict c-${i.c}`); v.append(el('i', 'g'), el('span', '', ['reach', 'tricky', 'wish', 'accept', 'noroute'].includes(i.c) ? VERDICT[i.c][0] : i.v[0] + i.v.slice(1).replace(/^(FTER|LOCKED)/, (m) => m.toLowerCase())));
     if (!wish) box.append(back);
@@ -368,14 +397,14 @@
         if (s.how) t.append(el('small', 'how', s.how));
         if (s.uses && s.uses.length) { const d = el('details'); d.open = s.t === 'get'; d.append(el('summary', '', 'What this room asks'), ...s.uses.map((u, k) => ways(u, s.uses.length > 1 ? `Part ${k + 1} of ${s.uses.length}` : ''))); d.onclick = (e) => e.stopPropagation(); t.append(d); }
         li2.append(badge(s, false), t);
-        li2.onclick = () => { const b = badges.find((q) => q.s === s); if (!b) return; map.setView(pt(b.spot[0], b.spot[1]), Math.max(map.getZoom(), 2.5), { animate: false }); if (!phone.matches) map.panBy([0, 0]); b.e.classList.add('flash'); };
+        li2.onclick = () => { const b = badges.find((q) => q.s === s); if (!b) return; setSheet(1); map.setView(pt(b.spot[0], b.spot[1]), Math.max(map.getZoom(), 2.5), { animate: false }); if (phone.matches) map.panBy([0, cover() / 2], { animate: false }); b.e.classList.add('flash'); };
         li2.onkeydown = (e) => { if (e.key === 'Enter') li2.click(); };
         ol.append(li2);
       }
       box.append(h, ol);
     });
     box.append(el('p', 'note', 'Exits come from the game\'s files; the room names are the randomizer\'s. The dashed line inside a room only follows its shape on the map, not the jumps.'));
-    const whole = el('button', 'back', 'Show the whole route'); whole.style.float = 'none'; whole.style.margin = '12px 0 4px'; whole.onclick = () => fit(bounds.pad(.06)); box.append(whole);
+    const whole = el('button', 'back', 'Show the whole route'); whole.style.float = 'none'; whole.style.margin = '12px 0 4px'; whole.onclick = () => { setSheet(1); fit(bounds.pad(.06)); }; box.append(whole);
     box.scrollTop = 0;
   }
   const wishHit = (w) => ['quest wish', w.name, w.asks, w.giver, w.hand, w.reward, ...w.parts.map((p) => p.n)].join(' ').toLowerCase().includes(query);
@@ -399,7 +428,7 @@
       for (const i of part) {
         const r = el('button', `row${i === picked ? ' on' : ''}`), t = el('span', '', i.n); r.dataset.n = i.n; r.innerHTML = `<img alt="" src="${iconOf(i)}">`;
         t.append(el('small', '', [i.for ? `For ${i.for.join(', ')}` : '', i.area, c === 'after' || c === 'blocked' ? said(i) : steps(i), i.sure ? '' : 'maybe taken'].filter(Boolean).join(', ')));
-        r.append(t); if (i.shop && c !== 'taken') r.append(price(i.shop)); r.onclick = () => { if (phone.matches) $('#list').classList.add('folded'); pick(i === picked ? null : i); }; box.append(r);
+        r.append(t); if (i.shop && c !== 'taken') r.append(price(i.shop)); r.onclick = () => pick(i === picked ? null : i); box.append(r);
       }
     }
     if (!box.children.length) box.append(el('p', 'none', tab === 'wishes' ? 'No wish matches. Try another word, or look under Items.' : 'Nothing matches. Try another word or turn a filter on.'));
@@ -414,6 +443,7 @@
     chip('unmapped', 'Rooms not mapped yet', true, (p) => { showAll = p; base.redraw(); }));
   if (caravan) $('#layers').prepend(chip('caravan', `<img alt="" src="${D.icons.caravan}">Flea Caravan`, true, (p) => { p ? caravan.addTo(map) : caravan.remove(); placeNames(); }));
   $('#q').oninput = (e) => { query = e.target.value.trim().toLowerCase(); drawPins(); rows(); };
+  $('#q').onfocus = () => setSheet(2);   // room for the results above the keyboard
   for (const b of $('#tabs').children) b.onclick = () => { setTab(b.dataset.tab); rows(); };
   $('#fold').onclick = () => $('#list').classList.toggle('folded');
   const tuck = (t) => { document.body.classList.toggle('tucked', t); $('#untuck').hidden = !t; };
@@ -445,7 +475,6 @@
   drawPins(); rows(); count();
   const [want, part] = decodeURIComponent(location.hash.slice(1)).toLowerCase().split('|'), named = (l, k, n) => n && l.find((o) => o[k].toLowerCase() === n);
   const asked = !want ? null : named(D.wishes, 'name', want.replace(/^wish:/, '')), item = !want || want.startsWith('wish:') ? null : named(D.items, 'n', want) || (!asked && D.items.find((i) => i.c !== 'taken' && (i.n + ' ' + i.scene).toLowerCase().includes(want)));
-  if (phone.matches && item) $('#list').classList.add('folded');
   if (item) pick(item); else if (asked) show(asked, named(asked.all.filter((i) => !i.bare), 'n', part) || null);
   if (location.protocol === 'https:') {                     // hosted: reload when a newer map is up, the #target brings the route back
     let seen;

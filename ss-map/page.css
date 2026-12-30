@@ -2,7 +2,7 @@
 :root { --bg: #07080b; --panel: rgba(13, 14, 19, .97); --line: #343842; --text: #ece9e1; --dim: #a5a7ad;
   --reach: #62d68b; --tricky: #f3c74b; --after: #6db6ff; --wish: #d58cff; --accept: #e58ad2; --blocked: #9297a1; --taken: #5a5e66; --route: #ff5c5c; --first: #ffa24a; --ride: #5fe0e6; --goal: #ffd76a; }
 * { box-sizing: border-box; }
-html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 15px/1.45 system-ui, "Noto Sans", sans-serif; overflow: hidden; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 15px/1.45 system-ui, "Noto Sans", sans-serif; overflow: hidden; overscroll-behavior: none; }
 button, input { font: inherit; color: inherit; }
 #map { position: absolute; inset: 0; background: var(--bg); }
 .leaflet-container { font: inherit; }
@@ -16,7 +16,7 @@ button, input { font: inherit; color: inherit; }
 
 .panel { position: absolute; z-index: 1000; top: 14px; bottom: 14px; width: 390px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; display: flex; flex-direction: column; overflow: hidden; }
 #list { left: 14px; } #detail { right: 14px; padding: 16px 18px; overflow-y: auto; display: block; } #detail[hidden] { display: none; }
-#list header { padding: 14px 16px 6px; position: relative; } #fold { display: none; }
+#list header { padding: 14px 16px 6px; position: relative; } #fold, #grip { display: none; }
 #tuck { position: absolute; z-index: 1; top: 12px; right: 12px; width: 32px; height: 32px; padding: 0; background: none; border: 1px solid var(--line); border-radius: 6px; cursor: pointer; color: var(--dim); font-size: 16px; line-height: 1; }
 #tuck::after { content: "\2196"; } #tuck:hover { background: #23262f; color: #fff; }
 .chip[hidden] { display: none; } .tucked #list { display: none; } #untuck { position: absolute; z-index: 1000; top: 10px; left: 10px; background: var(--panel); color: var(--text); padding: 8px 14px; font-family: Cinzel, serif; font-weight: 600; }
@@ -99,6 +99,7 @@ dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margi
 .here { background: #fff; color: #000; font-weight: 700; font-size: 13px; padding: 2px 9px; border-radius: 99px; width: max-content; transform: translate(-50%, 12px); box-shadow: 0 0 0 1.5px #000, 0 2px 6px #000; }
 
 .back { background: none; border: 1px solid var(--line); border-radius: 6px; padding: 4px 12px; cursor: pointer; float: right; margin-left: 10px; } .back:hover { background: #23262f; }
+.back.close { position: sticky; top: 0; z-index: 2; background: #0d0e13; }   /* stays while the page scrolls */
 .back.wide { float: none; margin: 4px 0; } .back.to { float: none; display: block; margin: 0 0 8px; max-width: calc(100% - 76px); color: var(--goal); }
 .verdict { display: flex; gap: 8px; align-items: center; color: var(--c); font-weight: 600; } .note { color: var(--dim); font-size: 13.5px; margin: 6px 0; } .warn { color: var(--tricky); } .note a { color: var(--after); }
 #detail h3 { font-size: 14.5px; margin: 18px 0 4px; color: var(--l); } ol { list-style: none; margin: 0; padding: 0; }
@@ -125,12 +126,25 @@ dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margi
 }
 @media (min-width: 1251px) { .routing .leaflet-right { right: 404px; } body:has(#detail:not([hidden])) #more { right: 418px; } }
 @media (max-width: 1250px) { #detail { left: 14px; right: auto; } body:has(#detail:not([hidden])) #list { visibility: hidden; } #legend { max-width: calc(100vw - 440px); } }
-@media (max-width: 760px) {
-  .panel, #list, #detail { left: 0; right: 0; width: auto; top: auto; bottom: 0; height: 46dvh; border-radius: 12px 12px 0 0; border-width: 1px 0 0; }
-  #list.folded { height: 62px; } #list header { padding: 10px 16px 4px; } h1 { font-size: 20px; } #save { font-size: 12.5px; } #tabs { margin: 0 14px; } #detail { padding: 12px 14px calc(12px + env(safe-area-inset-bottom)); }
-  #fold { display: block; position: absolute; inset: 0; width: 100%; background: none; border: 0; } #fold::after { content: ""; position: absolute; top: 5px; left: calc(50% - 20px); width: 40px; height: 4px; border-radius: 4px; background: #555b68; }
-  #legend { display: none !important; } .step { min-width: 24px; height: 24px; line-height: 20px; font-size: 12px; padding: 0 4px; } .panel { background: #0d0e13; } .area { font-size: 11.5px; }
-  #tuck { top: 12px; right: 10px; } #list header { padding-right: 52px; } #untuck { top: auto; bottom: calc(14px + env(safe-area-inset-bottom)); } #more { top: 10px; left: 10px; right: auto; max-width: calc(100vw - 80px); max-height: 50dvh; }
-  #say { font-size: 16px; } #q { font-size: 16px; margin: 4px 14px 6px; }
+@media (max-width: 760px), (max-height: 520px) {   /* any phone: the list's head takes as few lines as it can */
+  #save { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #mine { flex-wrap: nowrap; overflow: auto hidden; scrollbar-width: none; } #mine .chip { flex: none; }
 }
+@media (max-width: 760px) {   /* a sheet with three heights; page.js sets the class, and --sheet while it is pulled */
+  body { --sheet: 46dvh; } body.low { --sheet: calc(56px + env(safe-area-inset-bottom)); } body.tall { --sheet: 88dvh; }
+  .panel, #list, #detail { left: 0; right: 0; width: auto; top: auto; bottom: 0; height: var(--sheet); border-radius: 12px 12px 0 0; border-width: 1px 0 0; background: #0d0e13; }
+  #grip { display: block; position: absolute; z-index: 1001; left: 0; right: 0; bottom: calc(var(--sheet) - 23px); width: 100%; height: 22px; padding: 0; background: #0d0e13; border: 0; border-radius: 12px 12px 0 0; touch-action: none; }
+  #grip::after { content: ""; position: absolute; top: 8px; left: calc(50% - 20px); width: 40px; height: 4px; border-radius: 4px; background: #6b7280; } .tucked:not(:has(#detail:not([hidden]))) #grip { display: none; }
+  #list header { padding: 20px 16px 2px; touch-action: none; } h1 { font-size: 20px; line-height: 1.3; } #save { font-size: 12.5px; } body:not(.tall) #list header { display: flex; align-items: baseline; gap: 12px; } body:not(.tall) #save { flex: 1; } .tall #save { white-space: normal; } #tabs { margin: 0 14px; } #tabs button { min-height: 42px; } #tuck { display: none; }
+  #detail { padding: 24px 14px calc(12px + env(safe-area-inset-bottom)); } #rows { padding-bottom: calc(12px + env(safe-area-inset-bottom)); }
+  body:not(.tall) #list #fix:not([open]) { display: none; }
+  .chip, .back { padding: 8px 13px; } .group button { padding: 10px 4px; } .row { padding: 8px; min-height: 48px; } .ware { min-height: 44px; } #detail li { padding: 9px 6px; }
+  #legend { display: none !important; } .step { min-width: 24px; height: 24px; line-height: 20px; font-size: 12px; padding: 0 4px; } .area { font-size: 11.5px; }
+  .caravan { scale: .75; transform-origin: 50% 125%; }
+  #untuck { top: auto; bottom: calc(14px + env(safe-area-inset-bottom)); } #more { top: calc(10px + env(safe-area-inset-top)); left: 10px; right: auto; max-width: calc(100vw - 20px); max-height: calc(54dvh - 24px - env(safe-area-inset-top)); }
+  #more > summary { width: 44px; height: 44px; position: sticky; top: 0; z-index: 1; background: #0d0e13; } #more[open] > summary { width: 100%; justify-content: flex-start; padding-left: 12px; } #more[open] > summary::after { content: "Filters"; margin-left: 10px; }
+  #say { font-size: 16px; } #q { font-size: 16px; margin: 6px 14px; }
+}
+@media (pointer: coarse) { .leaflet-control-zoom { display: none; } }   /* fingers pinch */
+@media (max-width: 760px) and (prefers-reduced-motion: no-preference) { body:not(.dragging) :is(.panel, #grip) { transition: height .2s ease-out, bottom .2s ease-out; } }
 @media (prefers-reduced-motion: no-preference) { .guide { animation: march 1.1s linear infinite; } @keyframes march { to { stroke-dashoffset: -24; } } }

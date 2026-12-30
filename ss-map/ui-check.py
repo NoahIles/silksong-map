@@ -99,5 +99,20 @@ with sync_playwright() as p:
     seen = lambda: (state(), pg.locator(".pin").count(), pg.locator(".spot").count())
     before = seen(); pg.reload(); pg.wait_for_timeout(1500)
     ok("filters survive a reload", seen() == before, [before, seen()])
+    # A phone, driven by touch
+    ph = b.new_context(viewport={"width": 390, "height": 750}, offline=True, has_touch=True, is_mobile=True).new_page(); ph.on("pageerror", lambda e: errs.append(str(e)))
+    ph.goto(pathlib.Path(page).resolve().as_uri()); ph.wait_for_timeout(1500); high = lambda s="#list": (ph.wait_for_timeout(350), ph.evaluate("(s) => Math.round(document.querySelector(s).getBoundingClientRect().height)", s))[1]
+    def pull(dy):
+        r = ph.locator("#grip").bounding_box(); ph.mouse.move(195, r["y"] + 10); ph.mouse.down(); ph.mouse.move(195, r["y"] + 10 + dy / 2); ph.mouse.move(195, r["y"] + 10 + dy); ph.mouse.up()
+    half = high(); pull(-200); up = high(); pull(200); mid = high(); pull(250); low = high(); ph.tap("#grip"); ok("phone: the sheet pulls to three heights, a tap opens it", low < 100 < half == mid == high() < up, (low, half, mid, up))
+    seen = ph.evaluate("(() => { const b = document.querySelector('#rows').getBoundingClientRect(); return [...document.querySelectorAll('#rows .row')].filter((r) => r.querySelector('small').getBoundingClientRect().bottom <= b.bottom).length; })()"); ok("phone: rows in sight at the start", seen >= 2, seen); ph.screenshot(path=f"{out}/ui-phone.png")
+    near = ph.evaluate("""() => { for (const p of document.querySelectorAll('.pin')) { const r = p.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2;
+        for (const [a, d] of [[16, 0], [-16, 0], [0, 16], [0, -16]]) { const e = document.elementFromPoint(x + a, y + d); if (!e || e.closest('.leaflet-marker-icon') || !e.closest('#map')) continue;
+          const by = [...document.querySelectorAll('.pin')].map((q) => { const s = q.getBoundingClientRect(); return [Math.hypot(s.x + s.width / 2 - x - a, s.y + s.height / 2 - y - d), q.item.n]; }).sort((m, n) => m[0] - n[0]); return [x + a, y + d, by[0][1]]; } } }""")
+    ph.mouse.click(near[0], near[1]); ph.wait_for_timeout(600); ok("phone: a near miss takes the nearest pin", ph.evaluate("decodeURIComponent(location.hash)").endswith(near[2]), near)
+    ph.evaluate("SSMAP.pick(SSMAP.items.filter((i) => i.route).sort((a, b) => JSON.stringify(b.route).length - JSON.stringify(a.route).length)[0])"); pull(-200); high("#detail"); ph.locator("#detail li .step").last.tap(); high("#detail")
+    p = ph.evaluate("(() => { const r = document.querySelector('.step.flash').getBoundingClientRect(); return [r.y, r.bottom, document.querySelector('#detail').getBoundingClientRect().y]; })()"); ok("phone: a tapped step shows in the middle of the map left above the sheet", abs((p[0] + p[1]) / 2 - p[2] / 2) < 40, p)
+    ph.evaluate("document.querySelector('#detail').scrollTop = 9e9"); ph.screenshot(path=f"{out}/ui-phone-route.png"); at = ph.locator("#detail .close").bounding_box()["y"]; ph.tap("#detail .close"); ok("phone: Close is in reach at the end of a long route", at > p[2] and not ph.locator("#detail").is_visible())
+    ph.tap("#q"); ok("phone: searching gets the tall sheet", high() == up); ok("phone: nothing sticks out", not ph.evaluate("[...document.querySelectorAll('html, .panel, #rows')].some((e) => e.scrollWidth > e.clientWidth + 1)"))
     ok("no script errors", not errs, errs); ok("only the page itself was requested", len(set(reqs)) == 1, set(reqs)); b.close()
 sys.exit(bool(failed))
