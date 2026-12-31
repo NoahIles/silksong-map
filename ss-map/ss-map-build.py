@@ -65,7 +65,7 @@ def main(ap, graph, pc, wishes, out):
     for p in P.values(): p.append(side[p[0].lower(), re.sub(r"\d.*", "", p[1])])   # how many exits on that side
     pos = next(ast.literal_eval(n.value) for n in ast.parse(rd(f"{ap}/location_positions.py")).body if isinstance(n, ast.Assign))
     W = json.loads(rd(wishes))                               # not in the randomizer: read from the game's scenes (1.1.33502)
-    pos = [*pos, *({"name": p["n"], "scene": p["at"][0], "x": p["at"][1], "y": p["at"][2]} for w in W["wishes"] for p in w["parts"] if "at" in p)]
+    pos = [*pos, *({"name": p["n"], "scene": p["at"][0], "x": p["at"][1], "y": p["at"][2]} for w in W["wishes"] for p in w["parts"] + w.get("first", []) if "at" in p)]
     for w in W["wishes"]:
         for k, v in (("Accept", w.get("giver")), ("Hand in", w.get("hand") or w.get("giver"))):
             v = W["givers"].get(v, v) if isinstance(v, str) else v

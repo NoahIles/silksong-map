@@ -101,11 +101,12 @@
   const said = (i) => i.c === 'after' || i.c === 'blocked' ? i.v[0] + i.v.slice(1).replace(/^(FTER|LOCKED: )/, (m) => m === 'FTER' ? 'fter' : 'locked: ') : VERDICT[i.c][0];
   for (const w of D.wishes) {   // todo: what is left, the way to go about it; rest: had, or not needed any more; num: which to get first
     const ends = ['Accept', 'Hand in'].map((e) => D.items.find((i) => i.n === `${e}: ${w.name}`)).filter(Boolean), order = Object.keys(VERDICT), rank = (i) => Math.max(1, order.indexOf(i.c));   // reachable and tricky count alike
-    const all = w.parts.map((p) => ({ had: p.had, i: D.items.find((i) => i.n === p.n) || { ...p, k: 'Quest item', bare: true, c: p.had || w.state === 'done' ? 'taken' : 'blocked', v: p.had ? 'Got it' : w.why ? `Waits for ${w.why}` : 'Not needed any more' } }));
+    const placed = (p) => ({ had: p.had, i: D.items.find((i) => i.n === p.n) || { ...p, k: 'Quest item', bare: true, c: p.had || w.state === 'done' ? 'taken' : 'blocked', v: p.had ? 'Got it' : w.why ? `Waits for ${w.why}` : 'Not needed any more' } }), all = w.parts.map(placed), near = (a, b) => rank(a) - rank(b) || far(a) - far(b);
+    w.first = w.first.map(placed); w.before = w.first.filter((p) => !p.had).map((p) => p.i).sort(near);   // before: still to do to get it offered
     const left = (p) => !p.had && w.n < w.of && w.state !== 'done';
-    const todo = all.filter(left).map((p) => p.i); if (!w.order) todo.sort((a, b) => rank(a) - rank(b) || far(a) - far(b));
-    w.todo = [...ends, ...todo]; w.rest = all.filter((p) => !left(p)); w.all = [...w.todo, ...w.rest.map((p) => p.i)];
-    w.num = new Map(w.todo.filter((i) => far(i) && i.c !== 'accept').map((i, n) => [i, n + 1]));
+    const todo = all.filter(left).map((p) => p.i); if (!w.order) todo.sort(near);
+    w.todo = [...ends, ...todo]; w.rest = all.filter((p) => !left(p)); w.all = [...w.first.map((p) => p.i), ...w.todo, ...w.rest.map((p) => p.i)];
+    w.num = new Map([...w.before, ...w.todo].filter((i) => far(i) && i.c !== 'accept').map((i, n) => [i, n + 1]));
   }
   const endOf = (i) => (/^(Accept|Hand in): /.exec(i.n) || [])[1];
   const bar = (w) => { if (!w.of) return ''; const e = el('span', 'count', `${w.n} of ${w.of}`), b = el('i'); b.style.setProperty('--p', `${100 * w.n / w.of}%`); e.append(b); return e; };
@@ -113,7 +114,7 @@
     const b = el('button', `row wish w-${w.state}${w === wish ? ' on' : ''}`), t = el('span', '', w.name), next = [...w.num.keys()][0], a = (s) => s && t.append(el('small', '', s));
     if (w.story) a('Main story');
     if (w.state === 'offered') a(`From ${w.giver}`); else if (w.state === 'later') a(`Waits for ${w.why}`); else if (w.state === 'done') a(w.reward && `Reward: ${w.reward}`); else if (!next) a(w.todo.some((i) => i.c === 'noroute') ? 'On the map, no route known' : w.note || 'Nothing to reach for it yet');
-    if (next && w.state !== 'offered') a(`${w.state === 'later' ? 'You can already get' : 'Next'}: ${endOf(next) ? `hand it in to ${w.hand}` : next.n}, ${steps(next)}`);
+    if (next && w.state !== 'offered') a(`${w.state === 'later' && !w.before.includes(next) ? 'You can already get' : 'Next'}: ${endOf(next) ? `hand it in to ${w.hand}` : next.n}, ${steps(next)}`);
     b.append(el('i', 'g'), t, bar(w)); b.onclick = () => show(w === wish && !picked ? null : w, null); return b;
   }
   function wishPage(box, w) {
@@ -126,10 +127,11 @@
       r.append(el('b', n ? 'num' : 'num no', n || (had ? '\u2713' : '\u2013')), img, t); r.disabled = i.bare && !i.at;
       r.onclick = () => i.bare ? map.setView(pt(i.at[0], i.at[1]), Math.max(map.getZoom(), 1.5), { animate: false }) : pick(i); return r;
     };
+    if (w.first.length) box.append(el('h3', '', 'To get it offered'), el('p', 'note', w.how), ...w.before.map((i) => part(i)), ...w.first.filter((p) => p.had).map((p) => part(p.i, true)));
     if (w.todo.length) {
       const some = w.todo.filter((i) => !endOf(i)).length, need = w.of - w.n;
       box.append(el('h3', '', w.state === 'later' ? 'What it will ask' : 'Still to do'));
-      if (w.num.size > 1) box.append(el('p', 'note', `${w.state === 'offered' ? 'Accept it, then n' : 'N'}earest to your last bench first.`));
+      if (w.todo.filter((i) => w.num.has(i)).length > 1) box.append(el('p', 'note', `${w.state === 'offered' ? 'Accept it, then n' : 'N'}earest to your last bench first.`));
       if (some > need) box.append(el('p', 'note', `Any ${need} of these ${some} will do.`));
       box.append(...w.todo.map((i) => part(i)));
     }

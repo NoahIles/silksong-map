@@ -29,7 +29,8 @@ sea = lambda n: all(c[0].endswith(SEA) for c in CHECKS[n])
 NOROUTE = "NO ROUTE: the logic has no Sea of Sorrow rooms"
 for w in WISHES:
     for k in ("giver", "hand"): w[k] = W["givers"].get(w[k], w[k]) if isinstance(w.get(k), str) else w.get(k)
-    for p in w["parts"]:
+    w.setdefault("first", [])                                # what to do before it is on offer, placed like a part
+    for p in w["parts"] + w["first"]:
         if "at" in p: G["checks"] += [[p["n"], n, {"raw": "", "dnf": [p.get("dnf", [])]}] for n in ([p["at"][3]] if "#" in p["at"][3] else NODES[p["at"][3]])]
         p["n"] = p.get("n") or p["check"]
     for k, at in (("Accept", w["giver"]), ("Hand in", w["hand"] or w["giver"])):
@@ -162,6 +163,7 @@ def tally(w):
 
 
 for w in WISHES:
+    for p in w["first"]: HAVE[p["n"]] = cond(p["had"])
     for p in w["parts"]:                                     # handed in with the wish, so a finished wish means they were had
         if "check" not in p or p.get("had"): HAVE[p["n"]] = HAVE.get(p["n"], False) or w["ids"][-1] in QUESTS or bool(p.get("had") and cond(p["had"]))
         elif p["n"] in HAVE: HAVE[p["n"]] |= w["ids"][-1] in QUESTS and w.get("need") is None

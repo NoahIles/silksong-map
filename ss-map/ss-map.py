@@ -235,9 +235,11 @@ for w in C.WISHES:
     w["n"], w["of"] = C.tally(w)
     if w["state"] in ("open", "offered", "later"):
         for p in w["parts"]: PART.setdefault(p["n"], []).append((w, p))
+    if w["state"] == "later":
+        for p in w["first"]: PART[p["n"]] = [(w, p | {"free": True})]
 for n in C.WISH:                                             # a reward waits for its wish like a part does (the Second Sentinel's gate only opens for the wish)
     if n not in PART and (w := C.held(n)): PART[n] = [(w, {"check": n})]
-DO = {p["n"]: p["do"] for w in C.WISHES for p in w["parts"] if "do" in p}
+DO = {p["n"]: p["do"] for w in C.WISHES for p in w["parts"] + w["first"] if "do" in p}
 for w in C.WISHES:
     if w["giver"]: DO["Accept: " + w["name"]] = f"Accept the wish {w['name']} from {w['giver'][0]}"
     DO["Hand in: " + w["name"]] = f"Hand in the wish {w['name']} to {(w['hand'] or w['giver'] or [''])[0]}"
@@ -302,6 +304,7 @@ def items():
             elif node: it["route"] = route(n, v, node, st, wd)
             if (a := ways(C.CHECKS[n][0][1], st[1] if st else ())) and len(a["any"]) > 1: it["asks"] = a
             if w and w.get("order") and it["c"] in ("reach", "tricky", "noroute") and (before := next((q["n"] for q in w["parts"][:w["parts"].index(p)] if not C.taken(q["n"])), None)): it |= {"v": f"AFTER {before}", "c": "after"}
+            if p and it["c"] in ("reach", "tricky") and (a := p.get("after")) and not C.taken(a): it |= {"v": f"AFTER {a}", "c": "after"}
             if (wi := C.wish(n)) and node: it |= {"c": it["c"] if it["c"] == "accept" else "wish", "wish": wi}      # ponytail: a blocked wish stays blocked
         out.append(it)
     return out
@@ -309,8 +312,9 @@ def items():
 
 def wishes():
     """Every wish the save can still have: state, tally, and its parts by name (a part that isn't pinned yet has no item)."""
-    keep = ("name", "asks", "state", "why", "n", "of", "reward", "note", "story", "order"); at = lambda n: GEO["loc"].get(n, [None])[1:] or None
-    return [{k: w[k] for k in keep if w.get(k)} | {"n": w["n"], "parts": [{"n": p["n"], "had": bool(C.taken(p["n"])), "at": at(p["n"]), "area": area(C.CHECKS[p["n"]][0][0])} for p in w["parts"]],
+    keep = ("name", "asks", "state", "why", "n", "of", "reward", "note", "story", "order", "how"); at = lambda n: GEO["loc"].get(n, [None])[1:] or None
+    place = lambda p: {"n": p["n"], "had": bool(C.taken(p["n"])), "at": at(p["n"]), "area": area(C.CHECKS[p["n"]][0][0])}
+    return [{k: w[k] for k in keep if w.get(k)} | {"n": w["n"], "parts": [*map(place, w["parts"])], "first": [*map(place, w["first"])] if w["state"] == "later" else [],
              "giver": w["giver"] and w["giver"][0], "hand": (w["hand"] or w["giver"] or [None])[0], "giverAt": at("Accept: " + w["name"]), "handAt": at("Hand in: " + w["name"])}
             for w in C.WISHES if w["state"] != "gone"]
 

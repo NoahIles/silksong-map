@@ -162,6 +162,17 @@ def verdicts():
     ready = bind(songChevalierQuestReady=True); expect("wish on offer", ready, "Reserve Bind", "accept", text="ACCEPT FIRST: Final Audience")
     legs = ready["Reserve Bind"].get("route", {}).get("legs"); check("wish on offer: route of Reserve Bind goes to its giver", legs and legs[-1]["steps"][-1]["scene"] == "Song_Enclave", legs)
     expect("wish accepted", bind("Song Knight", songChevalierQuestReady=True), "Reserve Bind", "wish", "Hang_17b")
+    # What gets it offered: the sentinel woken, met twice, a rest. Each step is pinned until then (Noah's question, 2026-12-30)
+    wake, spa, high = "Wake the Second Sentinel", "Meet the Second Sentinel: below the spa", "Meet the Second Sentinel: High Halls"
+    expect("sentinel asleep", bind(), wake, "reach", "Cog_10"); expect("sentinel asleep", bind(), spa, "after", "Song_02", wake)
+    why = lambda **kw: wishes(quests(over=("Songclave Donation 1", "Save Sherma"), **kit | {"enclaveLevel": 3} | kw)).get("Final Audience", {}).get("why", "")
+    check("sentinel asleep: says so, not what is had", "woken" in why() and "met twice" in why() and "Melody" not in why() and "Songclave" not in why(), why())
+    up = dict(wokeSongChevalier=True, songChevalierSeenInSong_02=True, songChevalierEncounters=1); met = bind(**up)
+    expect("sentinel met once", met, wake, "taken"); expect("sentinel met once", met, spa, "taken"); expect("sentinel met once", met, high, "reach", "Hang_02")
+    check("sentinel met once: once more", "woken" not in why(**up) and "met twice" in why(**up), why(**up))
+    check("sentinel met twice: only a rest is left", why(**up | {"songChevalierEncounters": 2}).startswith("a rest at a bench"), why(**up | {"songChevalierEncounters": 2}))
+    check("on offer: no steps left to it", not {wake, spa, high} & set(ready), sorted({wake, spa, high} & set(ready)))
+    check("no Cogheart: nothing to wake it with", wake not in stays, stays.get(wake))
     check("Runtfeast gone once Broodfeast is done", "Runtfeast" not in wishes(quests(over=("Huntress Quest",))) and "Runtfeast" in early3, sorted(early3))
     core = quests("Destroy Thread Cores", blackThreadWorld=True, EnemyJournalKillData={"list": [{"Name": "Black Thread Core", "Record": {"Kills": 3}}]})
     core["sceneData"]["persistentBools"]["serializedList"] = [{"SceneName": "Ant_04_left", "ID": "Black_Thread_Core", "Value": True}]
@@ -175,7 +186,7 @@ def verdicts():
     data = json.load(open(f"{ROOT}/logic/wishes.json"))["wishes"]; names = [i for w in data for i in w["ids"]]
     check("each quest in one wish", len(names) == len(set(names)), sorted(n for n in names if names.count(n) > 1))
     loc = json.load(gzip.open(os.environ["SSMAP_DATA"] + "/geo.json.gz"))["loc"]
-    lost = [p.get("n") or p["check"] for w in data for p in w["parts"] if (p.get("n") or p["check"]) not in loc]
+    lost = [p.get("n") or p["check"] for w in data for p in w["parts"] + w.get("first", []) if (p.get("n") or p["check"]) not in loc]
     check("every part has a place, but for the Bell Eater's and Hatchery Rock's, which the map doesn't draw", lost == ["Boss: Bell Eater", "Hatchery Rock's treasure"], lost)
     # Sea of Sorrow: pins, but never a verdict or a route the logic can't back
     bay = quests("Bay Gull Eggs", "Courier Bay Access Pt2", over=("Bay Donation 1", "Courier Bay Access"), blackThreadWorld=True, bayIntroSequenceCompleted=True, bag={"Bay Gull Egg": 1})
