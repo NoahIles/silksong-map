@@ -33,6 +33,7 @@ h1 { font-size: 24px; margin: 0; letter-spacing: .04em; } h2 { font-size: 21px; 
 #q:focus-visible, #say:focus-visible, a:focus-visible, button:focus-visible, .row:focus-visible, summary:focus-visible { outline: 2px solid var(--after); outline-offset: 1px; }
 #fix { flex: none; } #detail #fix { margin: 10px 0; } #detail #fix > summary, #detail #fix .chips { padding-left: 0; padding-right: 0; }
 #say { display: block; box-sizing: border-box; width: calc(100% - 32px); margin: 2px 16px 6px; padding: 9px 12px; background: #08090c; color: inherit; font: inherit; border: 1px solid var(--line); border-radius: 6px; resize: vertical; } #detail #say { width: 100%; margin: 2px 0 6px; }
+#asked { margin: 6px 16px 8px; overflow-wrap: anywhere; } #asked:empty { display: none; } #detail #asked { margin: 6px 0; } #asked a { color: var(--after); }
 #fix .chip { color: var(--text); text-decoration: none; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 4px 16px 8px; }
 .chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 99px; background: none; cursor: pointer; color: var(--dim); font-size: 13.5px; }

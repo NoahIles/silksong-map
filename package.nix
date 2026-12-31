@@ -14,6 +14,7 @@
   openssl,
   procps,
   python3,
+  symlinkJoin,
   systemd,
 }: let
   src = lib.fileset.toSource {
@@ -51,12 +52,23 @@
     python3 -I ${./ss-map/ss-map-build.py} ${randomizer}/APWorld/silksong/tracker \
       ${randomizer}/APWorld/silksong/room_graph_data.json ${pharloom} ${./logic/wishes.json} $out/geo.json.gz
   '';
-in
-  writeShellApplication {
+  # The button's server half. `claude` and `rex` come from the PATH it is run with.
+  improve = writeShellApplication {
+    name = "silksong-map-improve";
+    runtimeInputs = [python3];
+    text = ''exec python3 -I ${./ss-improve.py}'';
+  };
+
+  map = writeShellApplication {
     name = "silksong-map";
     runtimeInputs = [bash coreutils gnused jq libnotify openssl procps python3 systemd];
     runtimeEnv.SSMAP_DATA = data;
     text = ''exec bash ${src}/ss-map.sh "$@"'';
+  };
+in
+  symlinkJoin {
+    name = "silksong-map";
+    paths = [map improve];
     passthru = {inherit data;};
     meta = {
       mainProgram = "silksong-map";

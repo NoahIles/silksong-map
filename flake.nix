@@ -25,7 +25,9 @@
           cp -r ${self} src && chmod -R u+w src && patchShebangs src
           export HOME=$TMPDIR
           python3 src/tests/run.py
+          python3 src/tests/improve.py
           python3 src/tests/run.py --page ${pkgs.lib.getExe pkgs.chromium} $TMPDIR/page
+          python3 src/tests/improve.py --page ${pkgs.lib.getExe pkgs.chromium} $TMPDIR/page/page.html $TMPDIR/page
           touch $out
         '';
     });

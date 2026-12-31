@@ -304,26 +304,43 @@
     map.fitBounds(b, { paddingTopLeft: [left, own ? 70 : 24], paddingBottomRight: [right, phone.matches ? cover() + (named ? 50 : 30) : named ? 50 : own ? 90 : 24], maxZoom: max, animate: false });
   }
 
-  /* ── Feedback: hands the note and what's on screen to a Claude session, which the player still has to send.
+  /* ── Feedback: hands the note and what's on screen to a Claude session.
      Only when the page was drawn with SSMAP_CLAUDE_CWD, the checkout a desktop session opens in. ── */
   const fix = $('#fix'), say = $('#say'), DRAFT = 'ssmap-draft';
   fix.hidden = !D.ask.cwd;
   const prompt = () => {
     const i = picked, c = map.getCenter();
     return [`Improve the Silksong map${D.ask.url ? ` (${D.ask.url})` : ''}: ${say.value.trim()}`, '',
-      `Source: the silksong-map repo in ${D.ask.cwd}; its README says how to check a change.`, '',
+      `Source: the silksong-map repo you are in; its README says how to check a change.`, '',
       `On screen: map from ${document.lastModified}, Act ${D.save.act}, last bench ${bench.name} (${bench.scene}), centre ${Math.round(c.lng)},${Math.round(-c.lat)} zoom ${map.getZoom().toFixed(1)}, window ${innerWidth}x${innerHeight}.`,
       ...(wish ? [`Wish open: ${wish.name}, ${STANDS[wish.state]}, ${wish.n} of ${wish.of}`] : []), ...(i ? [`Selected: ${i.n} (${i.scene}), ${i.v}`] : []),
       ...(i && i.route ? [`Route shown: ${i.route.legs.map((l) => l.steps.map((s) => `${s.n}. ${s.text}`).join('; ')).join(' | ').slice(0, 1500)}`] : [])].join('\n');
   };
   say.value = sessionStorage.getItem(DRAFT) || ''; fix.open = !!say.value;
   say.oninput = () => sessionStorage.setItem(DRAFT, say.value);
-  // The desktop opens a terminal in the repo; anywhere else, the Claude app or site, where the player picks the computer.
-  $('#ask').onclick = (e) => {
-    const q = encodeURIComponent(prompt()), here = /X11; Linux x86_64/.test(navigator.userAgent);
-    e.currentTarget.target = here ? '' : '_blank';
-    e.currentTarget.href = here ? `claude-cli://open?cwd=${encodeURIComponent(D.ask.cwd)}&q=${q}` : `https://claude.ai/code/new?q=${q}`;
-    sessionStorage.removeItem(DRAFT);
+  // Served by a web server, ss-improve.py behind it starts the session. Opened as a file, a link opens a terminal in the repo.
+  const status = $('#asked'), ASKED = 'ssmap-asked';
+  const told = (r) => {
+    status.textContent = `Claude is on it, on ${r.host}, in the Rex session ${r.session}. `;
+    if (/^https:\/\/claude\.ai\//.test(r.url)) status.append(Object.assign(document.createElement('a'), { href: r.url, target: '_blank', rel: 'noopener', textContent: 'Open it in Claude' }));
+    else status.append('It has no link yet: open that session in Rex, it may be asking something.');
+  };
+  try { const r = JSON.parse(sessionStorage.getItem(ASKED)); if (r) { told(r); fix.open = true; } } catch { /* nothing kept */ }   // a new save reloads the page
+  let asking = false;
+  $('#ask').onclick = async (e) => {
+    if (location.protocol === 'file:') {
+      e.currentTarget.target = ''; e.currentTarget.href = `claude-cli://open?cwd=${encodeURIComponent(D.ask.cwd)}&q=${encodeURIComponent(prompt())}`;
+      sessionStorage.removeItem(DRAFT); return;
+    }
+    e.preventDefault(); if (asking) return;
+    if (!say.value.trim()) { status.textContent = 'Write what should change first.'; say.focus(); return; }
+    asking = true; status.textContent = 'Starting a session, this can take half a minute...';
+    try {
+      const a = await fetch('/improve', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ note: say.value, prompt: prompt() }) });
+      const r = await a.json().catch(() => ({})); if (!a.ok) throw new Error(r.error || `the server answered ${a.status}`);
+      told(r); say.value = ''; sessionStorage.removeItem(DRAFT); sessionStorage.setItem(ASKED, JSON.stringify(r));
+    } catch (err) { status.textContent = `No session started: ${err.message}. Your note is still here.`; }
+    asking = false;
   };
   $('#copy').onclick = async (e) => {
     const b = e.currentTarget; b.textContent = await navigator.clipboard.writeText(prompt()).then(() => 'Copied', () => 'Copying failed');

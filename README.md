@@ -24,7 +24,7 @@ and `jq` on PATH, and uses `openssl` or fetches it).
 | `SSMAP_PUBLISH` | unset | With `--publish`: a shell command that reads the page on stdin, e.g. `ssh host 'cat > /srv/www/index.html'` |
 | `SSMAP_URL` | the file | Link printed after `--publish` |
 | `SSMAP_BROWSER` | `xdg-open` | Browser for `--show` |
-| `SSMAP_CLAUDE_CWD` | unset | Shows an "Improve this map" button that opens a Claude Code session in this checkout with your note and what's on screen |
+| `SSMAP_CLAUDE_CWD` | unset | Shows an "Improve this map" button that opens a Claude Code session in this checkout with your note and what's on screen. On a page you serve, it needs `silksong-map-improve` behind `/improve` |
 
 ## How it works
 
@@ -41,6 +41,7 @@ and `jq` on PATH, and uses `openssl` or fetches it).
 | `ss-map/ss-text.py` | Item descriptions, read from your installed game when the page is drawn (`SSMAP_GAME` if it isn't in a Steam library) |
 | `ss-traders.py` | Optional, run once: cuts the shopkeepers' pictures and the ability icons from your installed game (usage in its docstring). Without it the page shows smaller shopkeepers, an icon for Grindle and Shakra, and abilities by name only |
 | `ss-map/page.*` | The page itself, on Leaflet |
+| `ss-improve.py` | Optional: starts the button's session when the page is served, so it works from a phone (setup in its docstring) |
 | `ss-map.sh` | Runs it all: decrypt, draw, publish, open |
 | `ss-assets.py` | Research tool: looks up names, text and scenes in the game's files |
 
