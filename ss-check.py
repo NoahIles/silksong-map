@@ -6,7 +6,7 @@
   ss-save.sh | ss-check.py --selftest   -> everything the save holds must come out reachable
 
 REACHABLE = with what the save holds. TRICKY = also needs precise movement or an easy skip.
-AFTER x = x is itself obtainable now, get it first. BLOCKED = needs something not obtainable yet.
+AFTER x = x is itself obtainable now, get it first. ACCEPT FIRST = a wish on offer has to be accepted. BLOCKED = needs something not obtainable yet.
 Fights are assumed winnable and are listed on the path. Rosary prices are assumed affordable.
 """
 import gzip, json, os, re, sys
@@ -471,24 +471,44 @@ def standing(w):
     return ("offered", None) if v[:5] in ("REACH", "TRICK") else ("later", f"a way to {who} ({v[0] + v[1:].lower() if v.startswith('AFTER') else v.removeprefix('BLOCKED: ')})")
 
 
+def held(n):
+    """The wish that has to be accepted before n, a wish's reward or a part of it, can be had: None once it is, or if nothing holds n back."""
+    ws = [(w, standing(w)[0]) for w in WISHES if set(w["ids"]) & set(WISH.get(n, [()])[0]) or any(p.get("check") == n and not p.get("free") for p in w["parts"])]
+    ws = [(w, s) for w, s in ws if s != "gone"]
+    if any(s in ("open", "done") for _, s in ws): return None
+    # one that only lacks a way to its giver is left to the verdict, which names what gets there
+    return next((w for w, s in ws if s == "offered" or not all(map(cond, w.get("if", {})))), None)
+
+
+def judge(n):
+    """verdict() of a location, and the check its path leads to: a wish that isn't accepted comes first."""
+    if sea(n): return (NOROUTE, None, None, None), n
+    w = None if taken(n) else held(n)
+    if not w: return verdict(lambda wd: wd.checks[n]), n
+    state, why = standing(w)
+    if state == "later": return (f"BLOCKED: the wish {w['name']} waits for {why}", None, None, None), n
+    a = "Accept: " + w["name"]
+    return (f"ACCEPT FIRST: {w['name']}, from {w['giver'][0]}", *verdict(lambda wd: wd.checks[a])[1:]), a
+
+
 def targets(q):
     rx = re.compile(re.escape(q).replace("_", "[ _]"), re.I)
     for n in sorted(CHECKS):
         if rx.search(n) or rx.search(G["locations"].get(n, {}).get("scene", "")) or any(rx.search(G["rooms"][x[0].split("#")[0]]) for x in CHECKS[n]):
-            yield n, (lambda w, n=n: w.checks[n]), CHECKS[n][0][2]
+            yield n, CHECKS[n][0][2]
 
 
 def show(q):
     hits = list(targets(q))
-    for n, t, raw in hits:
-        v, node, st, w = (NOROUTE, None, None, None) if sea(n) else verdict(t)
+    for n, raw in hits:
+        (v, node, st, w), to = judge(n)
         l, tk = G["locations"].get(n, {}), taken(n)
         print(f"{n}  [{l.get('scene', G['rooms'][CHECKS[n][0][0].split('#')[0]])}]  " +
               ("ALREADY TAKEN" if tk else v + ("" if tk is False else "  (save can't say if taken)")))
         if raw: print(f"    there: {raw}")
         if (wi := wish(n)): print(f"    wish ({wi[1]}): {wi[0]}")
         if node and not tk:
-            ev = next((c[0] for nd, cl in t(w) if nd == node for c in cl if c[0] <= st[1] and c[1] <= st[2]), ())
+            ev = next((c[0] for nd, cl in w.checks[to] if nd == node for c in cl if c[0] <= st[1] and c[1] <= st[2]), ())
             rooms, fights = path(node, st, ev, w)
             print("    path: " + " > ".join(rooms))
             if fights: print("    fights: " + ", ".join(fights))
@@ -504,9 +524,9 @@ def summary():
     for n in CHECKS:
         tk = taken(n)
         if UPGRADE.search(n) and not tk:
-            v = verdict(lambda w, n=n: w.checks[n])[0]
+            v = judge(n)[0][0]
             rows.setdefault(v, []).append(n + ("" if tk is False else " (?)"))
-    for v in sorted(rows, key=lambda v: (["REACH", "TRICK", "AFTER", "BLOCK"].index(v[:5]), v)): print(f"\n{v}\n   " + "\n   ".join(sorted(rows[v])))
+    for v in sorted(rows, key=lambda v: (["REACH", "TRICK", "ACCEP", "AFTER", "BLOCK"].index(v[:5]), v)): print(f"\n{v}\n   " + "\n   ".join(sorted(rows[v])))
     print("\n(?) = the save can't say whether it is taken")
 
 

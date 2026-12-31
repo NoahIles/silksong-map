@@ -36,7 +36,7 @@ and `jq` on PATH, and uses `openssl` or fetches it).
 | `logic/wishes.json` | Every wish: who gives it, what the game wants first, what it asks for and where that is. Sea of Sorrow's places end in `#sea`: the logic has no rooms there, so they get a pin but no route |
 | `ss-build-logic.py` | Rebuilds that graph from the randomizer and the installed game's files (usage in its docstring) |
 | `ss-save.sh` | Decrypts a save to JSON, read only |
-| `ss-check.py` | Checks the logic against the save: REACHABLE, TRICKY (needs precise movement), AFTER x (get x first), BLOCKED. Also a CLI: `./ss-save.sh \| ./ss-check.py Whiteward` |
+| `ss-check.py` | Checks the logic against the save: REACHABLE, TRICKY (needs precise movement), AFTER x (get x first), ACCEPT FIRST (a wish on offer), BLOCKED. Also a CLI: `./ss-save.sh \| ./ss-check.py Whiteward` |
 | `ss-map/ss-map.py` | Builds the route for each missing item and writes the page |
 | `ss-map/ss-text.py` | Item descriptions, read from your installed game when the page is drawn (`SSMAP_GAME` if it isn't in a Steam library) |
 | `ss-traders.py` | Optional, run once: cuts the shopkeepers' pictures and the ability icons from your installed game (usage in its docstring). Without it the page shows smaller shopkeepers, an icon for Grindle and Shakra, and abilities by name only |

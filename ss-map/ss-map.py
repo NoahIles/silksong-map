@@ -235,6 +235,8 @@ for w in C.WISHES:
     w["n"], w["of"] = C.tally(w)
     if w["state"] in ("open", "offered", "later"):
         for p in w["parts"]: PART.setdefault(p["n"], []).append((w, p))
+for n in C.WISH:                                             # a reward waits for its wish like a part does (the Second Sentinel's gate only opens for the wish)
+    if n not in PART and (w := C.held(n)): PART[n] = [(w, {"check": n})]
 DO = {p["n"]: p["do"] for w in C.WISHES for p in w["parts"] if "do" in p}
 for w in C.WISHES:
     if w["giver"]: DO["Accept: " + w["name"]] = f"Accept the wish {w['name']} from {w['giver'][0]}"
@@ -300,7 +302,7 @@ def items():
             elif node: it["route"] = route(n, v, node, st, wd)
             if (a := ways(C.CHECKS[n][0][1], st[1] if st else ())) and len(a["any"]) > 1: it["asks"] = a
             if w and w.get("order") and it["c"] in ("reach", "tricky", "noroute") and (before := next((q["n"] for q in w["parts"][:w["parts"].index(p)] if not C.taken(q["n"])), None)): it |= {"v": f"AFTER {before}", "c": "after"}
-            if (wi := C.wish(n)) and node: it |= {"c": "wish", "wish": wi}      # ponytail: a blocked wish stays blocked
+            if (wi := C.wish(n)) and node: it |= {"c": it["c"] if it["c"] == "accept" else "wish", "wish": wi}      # ponytail: a blocked wish stays blocked
         out.append(it)
     return out
 

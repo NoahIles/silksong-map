@@ -155,6 +155,13 @@ def verdicts():
     early3 = wishes(save())
     check("Act 3 wish waits for Act 3", early3["Dark Hearts"]["state"] == "later" and "Act 3" in early3["Dark Hearts"]["why"] and not any(n.startswith("Void Mass") for n in stays), early3["Dark Hearts"])
     expect("wish not on offer", stays, "Boss: Second Sentinel", "blocked", text="Final Audience")
+    # Its reward lies behind a gate that only opens for the wish (Hang_08, Noah's report 2026-12-30)
+    kit = dict(bag={"Cog Heart Pieces": 3}, HasMelodyConductor=True, HasMelodyLibrarian=True, HasMelodyArchitect=True, hasSuperJump=True, blackThreadWorld=True)
+    bind = lambda *on, **kw: items(quests(*on, over=("Songclave Donation 1", "Save Sherma"), **kit, **kw))
+    expect("sentinel not met, all else had", bind(), "Reserve Bind", "blocked", text="Final Audience")
+    ready = bind(songChevalierQuestReady=True); expect("wish on offer", ready, "Reserve Bind", "accept", text="ACCEPT FIRST: Final Audience")
+    legs = ready["Reserve Bind"].get("route", {}).get("legs"); check("wish on offer: route of Reserve Bind goes to its giver", legs and legs[-1]["steps"][-1]["scene"] == "Song_Enclave", legs)
+    expect("wish accepted", bind("Song Knight", songChevalierQuestReady=True), "Reserve Bind", "wish", "Hang_17b")
     check("Runtfeast gone once Broodfeast is done", "Runtfeast" not in wishes(quests(over=("Huntress Quest",))) and "Runtfeast" in early3, sorted(early3))
     core = quests("Destroy Thread Cores", blackThreadWorld=True, EnemyJournalKillData={"list": [{"Name": "Black Thread Core", "Record": {"Kills": 3}}]})
     core["sceneData"]["persistentBools"]["serializedList"] = [{"SceneName": "Ant_04_left", "ID": "Black_Thread_Core", "Value": True}]
