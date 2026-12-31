@@ -1,18 +1,16 @@
-"""ui-check.py <chromium> <page.html> <out>: clicks through the page the way a player would.
+"""ui-check.py <chromium> <page.html> <out> [part]: clicks through the page the way a player would, all parts at once or just one.
 
 Draw the page with SSMAP_CLAUDE_CWD=/tmp/ssmap-checkout so the feedback button shows."""
-import sys, pathlib, urllib.parse
+import pathlib, subprocess, sys, time, urllib.parse
+from concurrent.futures import ThreadPoolExecutor
 from playwright.sync_api import sync_playwright
 exe, page, out = sys.argv[1:4]
-failed = []
+T0 = time.monotonic(); failed, errs, reqs = [], [], []
 def ok(name, v, got=""):   # got: what to print beside it, never part of the verdict
     if not v: failed.append(name)
     print("PASS" if v else "FAIL", name, got or ("" if v is True else v))
-with sync_playwright() as p:
-    b = p.chromium.launch(executable_path=exe, args=["--disable-gpu"])
-    c = b.new_context(viewport={"width": 1920, "height": 1080}, offline=True); pg = c.new_page(); errs, reqs = [], []
-    pg.on("pageerror", lambda e: errs.append(str(e))); pg.on("console", lambda m: errs.append(m.text) if m.type == "error" else None); pg.on("request", lambda r: reqs.append(r.url[:80]) if not r.url.startswith(("data:", "blob:")) else None)
-    pg.goto(pathlib.Path(page).resolve().as_uri()); pg.wait_for_timeout(1500)
+# Each part starts on a fresh page with nothing saved, and must not lean on another: they run at the same time.
+def filters(pg, b):
     print(pg.evaluate("""() => SSMAP.D.items.filter((i) => i.at && i.at[2] === 'exact').map((i) => { const m = SSMAP.maskOf(i.scene); if (!m) return null; let d = 1e9; for (let k = 0; k < m.far.length; k++) if (m.far[k] > 0) d = Math.min(d, Math.hypot(m.x + k % m.w + .5 - i.at[0], m.y + Math.floor(k / m.w) + .5 - i.at[1])); return [i.n, +d.toFixed(1)]; }).filter((x) => x && x[1] > 2.5)"""))
     n0 = pg.locator(".pin").count(); want = pg.evaluate("SSMAP.items.filter((i) => i.at && i.c !== 'taken' && SSMAP.D.kinds.find((k) => k[0] === i.k)[2]).length"); ok("pins at start", n0 == want > 0, f"{n0} drawn, {want} expected")
     pg.fill("#q", pg.evaluate("SSMAP.items.find((i) => i.c !== 'taken' && !SSMAP.D.kinds.find((k) => k[0] === i.k)[2]).n.toLowerCase()")); ok("search reaches hidden kinds", pg.locator("#rows .row").count() >= 1 and pg.locator("#rows .row").first.inner_text()); pg.fill("#q", "zzz"); ok("empty search says so", "Nothing matches" in pg.inner_text("#rows")); pg.fill("#q", "")
@@ -36,7 +34,18 @@ with sync_playwright() as p:
             ok(f"{text}: {g}, and only those", set(now[g]) == {want} and all(now[o] == was[o] for o in groups if o != g), now)
             if g != "layers": ok(f"{text}: {g}, pins follow", (pg.locator(".pin").count() == 0) == (want == "false"), pg.locator(".pin").count())
     ok("show all brings the layers back", pg.locator(".spot").count() > 40); pg.screenshot(path=f"{out}/ui-filters.png")
-    w = pg.evaluate("SSMAP.D.wishes.find((w) => w.name === 'Silk and Soul')"); parts = [p["n"] for p in w["parts"]]; want = pg.evaluate("SSMAP.items.filter((i) => i.k === 'Quest item' && i.at).length")
+
+
+def silk_and_soul(pg):
+    """Everything shown, then the wish these parts are about and the names of what it asks."""
+    pg.click("#more summary")
+    for g in ("verdicts", "kinds", "layers"): pg.click(f"#{g} .group button:has-text('Show all')")
+    w = pg.evaluate("SSMAP.D.wishes.find((w) => w.name === 'Silk and Soul')"); return w, [p["n"] for p in w["parts"]]
+
+
+def wishes(pg, b):
+    w, parts = silk_and_soul(pg)
+    want = pg.evaluate("SSMAP.items.filter((i) => i.k === 'Quest item' && i.at).length")
     pg.click("#kinds .group button:has-text('Hide all')"); pg.click("#kinds .chip[data-key='Quest item']")
     ok("quest item chip shows just the wishes' parts", pg.locator(".pin").count() == want >= len(parts) == 4, (pg.locator(".pin").count(), want))
     pg.evaluate("(n) => SSMAP.pick(SSMAP.items.find((i) => i.n === n))", "Hermit's Soul"); pg.wait_for_timeout(300); pg.click("#detail .wish"); card = pg.inner_text("#detail")
@@ -45,7 +54,10 @@ with sync_playwright() as p:
     chips = pg.locator("#mine .chip").all_inner_texts(); ok("accepted wishes are under the search", [c.split() for c in chips] == [["Silk", "and", "Soul", "1/4"]], chips); before = pg.locator(".pin").count()
     pg.click("#mine .chip"); ok("one click keeps the map to the wish, the list stays on items", (pg.locator(".pin").count(), pg.inner_text("#detail h2"), pg.get_attribute("#mine .chip", "aria-pressed"), pg.get_attribute("#tabs [data-tab=items]", "aria-pressed")) == (4, w["name"], "true", "true")); pg.screenshot(path=f"{out}/ui-mine.png")
     pg.keyboard.press("Escape"); ok("closing brings all pins back, and the keyboard to the wish's button", pg.locator(".pin").count() == before and pg.evaluate("document.activeElement.dataset.key") == f"wish:{w['name']}")
-    # The wish log
+
+
+def wish_log(pg, b):
+    w, parts = silk_and_soul(pg); pg.click("#kinds .group button:has-text('Hide all')"); pg.click("#kinds .chip[data-key='Quest item']")
     names = lambda: pg.locator(".pin").count(); mapped = lambda: pg.evaluate("location.hash && decodeURIComponent(location.hash.slice(1))"); was = names()
     pg.click("#tabs [data-tab=wishes]"); heads = pg.locator("#rows > h3, #rows summary").all_inner_texts(); want = pg.evaluate("['open', 'offered', 'later', 'done'].map((s) => SSMAP.D.wishes.filter((w) => w.state === s).length).filter(Boolean)")
     ok("log: accepted, on offer, waiting, with every wish", [int(h.split("(")[1].split(")")[0]) for h in heads] == want and "Accepted" in heads[0], heads)
@@ -66,7 +78,11 @@ with sync_playwright() as p:
     odd = pg.evaluate("""() => { const bad = []; for (const w of SSMAP.D.wishes) { SSMAP.show(w, null); const t = document.querySelector('#detail').innerText; if (/undefined|null|NaN/.test(t) || !t.includes(w.asks) || document.querySelectorAll('#detail .part').length !== w.all.length) bad.push(w.name); } SSMAP.show(null, null); return bad; }"""); ok("every wish has a sound page", not odd, odd)
     pg.evaluate("SSMAP.show(SSMAP.D.wishes.find((w) => w.name === 'Dark Hearts'), null)"); pg.wait_for_timeout(300); ok("a waiting wish shows its places", names() == 47 and "Waits for Act 3" in pg.inner_text("#detail"), names()); pg.screenshot(path=f"{out}/ui-log-later.png"); pg.keyboard.press("Escape")
     pg.evaluate("SSMAP.show(SSMAP.D.wishes.find((w) => w.name === 'Final Audience'), null)"); pg.wait_for_timeout(300); card = pg.inner_text("#detail").lower(); ok("a waiting wish: what gets it offered comes before what it asks", -1 < card.find("to get it offered") < card.find("wake the second sentinel") < card.find("what it will ask"), card[:300]); pg.keyboard.press("Escape")
-    pg.reload(); pg.wait_for_timeout(500); ok("the tab outlasts a reload", pg.get_attribute("#tabs [data-tab=wishes]", "aria-pressed") == "true"); pg.evaluate("localStorage.clear()"); pg.reload(); pg.wait_for_timeout(1500); pg.click("#more summary")   # back to the defaults for what follows
+    pg.reload(); pg.wait_for_timeout(500); ok("the tab outlasts a reload", pg.get_attribute("#tabs [data-tab=wishes]", "aria-pressed") == "true");
+
+
+def places(pg, b):
+    pg.click("#more summary")
     ok("caravan pin", pg.locator(".caravan").is_visible())
     clear = pg.evaluate("""() => { const c = SSMAP.D.caravan.at, m = SSMAP.map.latLngToContainerPoint([-c[1], c[0]]), r = document.querySelector('.caravan').getBoundingClientRect(); return m.y - r.bottom; }"""); ok("caravan pin stands clear of its place", clear >= 20, clear)
     pg.click("#layers .chip:has-text('Caravan')"); ok("caravan chip hides it", pg.locator(".caravan").count() == 0); pg.click("#layers .chip:has-text('Caravan')")
@@ -88,19 +104,28 @@ with sync_playwright() as p:
     more = pg.locator(".ways button"); n = pg.locator(".ways tr:visible").count(); ok("ways through a room: a table, the long ones folded", n > 2 and more.count() > 0, (n, more.count()))
     more.first.click(); ok("more ways unfold, and the page stays", pg.locator(".ways tr:visible").count() > n and pg.locator("#detail").is_visible()); ok("ways: no gaps in the text", not any(x in t for t in pg.locator(".ways").all_inner_texts() for x in ("undefined", "null", "[object")))
     ok("ways: nothing sticks out", not pg.evaluate("[...document.querySelectorAll('#detail')].some((e) => e.scrollWidth > e.clientWidth + 1)")); pg.screenshot(path=f"{out}/ui-ways.png")
+
+
+def feedback(pg, b):
     link = lambda: (pg.evaluate("document.querySelector('#ask').addEventListener('click', (e) => e.preventDefault(), { once: true })"), pg.click("#ask"), urllib.parse.parse_qs(urllib.parse.urlsplit(pg.get_attribute("#ask", "href")).query))[2]
     pg.keyboard.press("Escape"); pg.click("#fix summary"); pg.click("#say"); pg.keyboard.type("bench a/b & \"c\"?"); ok("slash stays in the note", pg.input_value("#say") == 'bench a/b & "c"?'); q = link()
     ok("session link, nothing picked", q["cwd"] == ["/tmp/ssmap-checkout"] and 'bench a/b & "c"?' in q["q"][0] and "Selected" not in q["q"][0], q)
     pg.evaluate("() => SSMAP.pick(SSMAP.items.filter((i) => i.route).sort((a, b) => JSON.stringify(b.route).length - JSON.stringify(a.route).length)[0])"); pg.fill("#say", "\u00e9" * 2000); t = link()["q"][0]
     ok("session link holds the route", "Selected: " in t and "Route shown: 1. " in t, t[:200]); ok("longest prompt fits the 5000 limit", len(t) <= 5000, len(t)); pg.fill("#say", "The pin is off"); pg.screenshot(path=f"{out}/ui-feedback.png")
-    pg.keyboard.press("Escape"); pg.goto(pg.url.split("#")[0]); pg.reload(); pg.wait_for_timeout(1500); pg.click("#more summary")
+
+
+def reload(pg, b):
+    pg.click("#more summary")
     flipped = ("#verdicts .chip.c-taken", "#kinds .chip:has-text('Boss')", "#layers .chip:has-text('Benches')")
     state = lambda: [pg.get_attribute(s, "aria-pressed") for s in flipped]
     for s in flipped: pg.click(s)
     seen = lambda: (state(), pg.locator(".pin").count(), pg.locator(".spot").count())
     before = seen(); pg.reload(); pg.wait_for_timeout(1500)
     ok("filters survive a reload", seen() == before, [before, seen()])
-    # A phone, driven by touch
+
+
+def phone(pg, b):
+    """Driven by touch."""
     ph = b.new_context(viewport={"width": 390, "height": 750}, offline=True, has_touch=True, is_mobile=True).new_page(); ph.on("pageerror", lambda e: errs.append(str(e)))
     ph.goto(pathlib.Path(page).resolve().as_uri()); ph.wait_for_timeout(1500); high = lambda s="#list": (ph.wait_for_timeout(350), ph.evaluate("(s) => Math.round(document.querySelector(s).getBoundingClientRect().height)", s))[1]
     def pull(dy):
@@ -115,5 +140,21 @@ with sync_playwright() as p:
     p = ph.evaluate("(() => { const r = document.querySelector('.step.flash').getBoundingClientRect(); return [r.y, r.bottom, document.querySelector('#detail').getBoundingClientRect().y]; })()"); ok("phone: a tapped step shows in the middle of the map left above the sheet", abs((p[0] + p[1]) / 2 - p[2] / 2) < 40, p)
     ph.evaluate("document.querySelector('#detail').scrollTop = 9e9"); ph.screenshot(path=f"{out}/ui-phone-route.png"); at = ph.locator("#detail .close").bounding_box()["y"]; ph.tap("#detail .close"); ok("phone: Close is in reach at the end of a long route", at > p[2] and not ph.locator("#detail").is_visible())
     ph.tap("#q"); ok("phone: searching gets the tall sheet", high() == up); ok("phone: nothing sticks out", not ph.evaluate("[...document.querySelectorAll('html, .panel, #rows')].some((e) => e.scrollWidth > e.clientWidth + 1)"))
+
+
+PARTS = {f.__name__: f for f in (filters, wishes, wish_log, places, feedback, reload, phone)}
+if not sys.argv[4:]:
+    runs = [subprocess.Popen([sys.executable, *sys.argv, n], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) for n in PARTS]
+    with ThreadPoolExecutor(len(runs)) as pool:
+        for n, r, text in zip(PARTS, runs, pool.map(lambda r: r.communicate()[0], runs)):
+            print(f"--- {n}\n{text}", end="", flush=True)
+            if r.returncode: failed.append(n)
+    print("failing parts:", ", ".join(failed) or "none"); sys.exit(bool(failed))
+with sync_playwright() as p:
+    b = p.chromium.launch(executable_path=exe, args=["--disable-gpu"])
+    c = b.new_context(viewport={"width": 1920, "height": 1080}, offline=True); pg = c.new_page()
+    pg.on("pageerror", lambda e: errs.append(str(e))); pg.on("console", lambda m: errs.append(m.text) if m.type == "error" else None); pg.on("request", lambda r: reqs.append(r.url[:80]) if not r.url.startswith(("data:", "blob:")) else None)
+    pg.goto(pathlib.Path(page).resolve().as_uri()); pg.wait_for_timeout(1500)
+    PARTS[sys.argv[4]](pg, b); print(f"{sys.argv[4]} took {time.monotonic() - T0:.0f} s")
     ok("no script errors", not errs, errs); ok("only the page itself was requested", len(set(reqs)) == 1, set(reqs)); b.close()
 sys.exit(bool(failed))

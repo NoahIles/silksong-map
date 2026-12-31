@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""tests/run.py: verdicts on made-up saves, then both selftests on every real save kept by tests/snapshot.py (none in CI).
+"""tests/run.py: verdicts on made-up saves, then every real save kept by tests/snapshot.py (none in CI), all at once.
 
   SSMAP_DATA=$(nix build --no-link --print-out-paths .#data) python3 tests/run.py
+  run.py souls sea     only these groups, for while you work on something (a wrong name lists them)
   run.py --page <chromium> <out dir>   instead: draw a made-up save through ss-map.sh and click through it (ui-check.py)
 
 SSMAP_ROOT points the verdict tests at another checkout, to see them fail there."""
-import base64, functools, glob, gzip, json, os, subprocess, sys
+import base64, glob, gzip, json, os, subprocess, sys, threading, time, traceback
 from concurrent.futures import ThreadPoolExecutor
 import snapshot
 
@@ -26,11 +27,24 @@ def save(tools=(), bag=(), **pd):
     return {"playerData": p, "sceneData": {"persistentBools": {"serializedList": []}}}
 
 
-@functools.cache
-def drawn(text):
-    r = subprocess.run([sys.executable, "-I", f"{ROOT}/ss-map/ss-map.py", "--json"], input=text, capture_output=True, text=True)
-    if r.returncode: sys.exit(r.stderr)
+POOL, DRAWS, LOCK, HERE = ThreadPoolExecutor(os.cpu_count()), {}, threading.Lock(), threading.local()
+
+
+def tool(*args, text):
+    # no game text: no verdict needs it, and reading it takes longer than some of the draws
+    return subprocess.run([sys.executable, "-I", *args], input=text, capture_output=True, text=True, env=os.environ | {"SSMAP_GAME": "/nowhere"})
+
+
+def draw(text):
+    r = tool(f"{ROOT}/ss-map/ss-map.py", "--json", text=text)
+    if r.returncode: raise RuntimeError(r.stderr[-1500:])
     return json.loads(r.stdout)
+
+
+def drawn(text):
+    """Each save is drawn once, also when two groups ask for it at the same time."""
+    with LOCK: f = DRAWS[text] = DRAWS.get(text) or POOL.submit(draw, text)
+    return f.result()
 
 
 def page_data(s): return drawn(json.dumps(s))
@@ -41,15 +55,21 @@ def items(s): return {i["n"]: i for i in page_data(s)["items"]}
 def caravan(**pd): return page_data(save(**pd)).get("caravan")
 
 
-def verdicts():
-    failed = []
-    def check(name, ok, got):
-        print("PASS" if ok else "FAIL", name, "" if ok else f"-> {got}")
-        if not ok: failed.append(name)
-    def expect(name, its, item, c, scene=None, text=""):
-        i = its[item]
-        check(f"{name}: {item}", i["c"] == c and scene in (None, i["scene"]) and text in i["v"], (i["c"], i["v"], i["scene"]))
+def quests(*on, over=(), **kw): return save(QuestCompletionData={"savedData": [{"Name": n, "Data": {"IsAccepted": True, "IsCompleted": n in over}} for n in (*on, *over)]}, **kw)
+def wishes(s): return {w["name"]: w for w in page_data(s)["wishes"]}
 
+
+def check(name, ok, got):
+    HERE.log.append((bool(ok), f"{'PASS' if ok else 'FAIL'} {name}" + ("" if ok else f" -> {got}")))
+
+
+def expect(name, its, item, c, scene=None, text=""):
+    i = its[item]
+    check(f"{name}: {item}", i["c"] == c and scene in (None, i["scene"]) and text in i["v"], (i["c"], i["v"], i["scene"]))
+
+
+# --- the groups: each runs on its own, so none may lean on another -------------------------------
+def shops():
     gone = items(save(BoneBottomShopKeepLeft=True))
     for n in ("Mask Shard", "Craftmetal", "Simple Key"):
         expect("keeper gone, unbought", gone, f"{SHOP}{n} (Grindle in Act 3)", "blocked", "Coral_42", "Act 3")
@@ -71,6 +91,10 @@ def verdicts():
     expect("in Act 3", act3, "Bone Bottom - Spool Fragment", "reach")
     expect("no Craftmetal in the bag", stays, "Pimpillo", "after", text="Craftmetal")
     expect("Craftmetal in the bag", items(save(bag={"Tool Metal": 1})), "Pimpillo", "reach")
+
+
+def flags():
+    stays = items(save())
     early = items(save(hasWalljump=False, hasDoubleJump=False, hasHarpoonDash=False, act2Started=False))
     expect("cloak and dash only", early, "Far Fields (Above the Seamstress) - Mask Shard", "tricky")
     # What the save says for places the location list has no flag or id for
@@ -82,11 +106,14 @@ def verdicts():
     got = items(got)
     for n in (roach, karak): expect("picked up", got, n, "taken")
     check("Simple Key page", stays[roach]["wiki"].endswith("/w/Simple_Key_(Silksong)"), stays[roach]["wiki"])
+
+
+def one_way_wall():
     # The one-way wall in Coral_32: from below, the route must not go up through it until the save says it is broken
     def up(s):
         r = subprocess.run([sys.executable, "-I", f"{ROOT}/ss-check.py", "East Bench - Simple Key"],
                            input=json.dumps(s), capture_output=True, text=True)
-        if r.returncode: sys.exit(r.stderr)
+        if r.returncode: raise RuntimeError(r.stderr)
         return r.stdout
     step = "Pre Last Judge Room > Sands of Karak Elevator"
     at = save(respawnScene="Coral_Judge_Arena")
@@ -95,6 +122,9 @@ def verdicts():
     at["sceneData"]["persistentBools"]["serializedList"] = [{"SceneName": "Coral_32", "ID": "Coral Crust Wall Tall", "Value": True}]
     broken = up(at)
     check("one-way wall broken: route goes up", step in broken, broken)
+
+
+def church():
     # The gate into Pilgrim's Rest Church opens with a switch inside: no way in there for a save that was never in the church
     flea = "Far Fields - Pilgrim's Rest Church - Flea"
     def rooms(*seen):
@@ -109,6 +139,9 @@ def verdicts():
         return [s.get("how") or "" for l in i["route"]["legs"] for s in l["steps"] if s["scene"] == "Bellway_03"]
     for bench in ("Bellway_03", "Room_Forge"):
         got = how(bench); check(f"hidden way right of the Far Fields Bellway explained, from {bench}", any("pit" in h for h in got), got)
+
+
+def library():
     # Library_05: the block over the shaft moves only once the ladder below it is down, so the way to the shard is by a lower door until the save says both are done
     def shard(ladder, block):
         s = save(respawnScene="Song_Enclave", scenesVisited=["Tut_01", "Bonetown", "Library_04", "Library_05", "Library_06"], blackThreadWorld=True)
@@ -120,11 +153,15 @@ def verdicts():
     check("library shard, nothing hit: in by a lower door, told how", c == "reach" and inn[1] > 690 and "from below" in (steps[-1]["how"] or ""), (c, inn, steps[-1]["how"]))
     c, steps = shard(True, True); inn = steps[-1]["in"]
     check("library shard, block up: in by an upper door", c == "reach" and inn[1] < 670 and "from below" not in (steps[-1]["how"] or ""), (c, inn, steps[-1]["how"]))
+    act3 = items(save(BoneBottomShopKeepLeft=True, blackThreadWorld=True))
     # What a room asks: moves the save has first, none that adds nothing to another
     asks = [u for i in act3.values() for l in i.get("route", {}).get("legs", []) for s in l["steps"] for u in s.get("uses", [])]
     check("ways: some, each with moves, those at hand first", asks and all(u["any"] and all(r["m"] for r in u["any"]) and [r["no"] for r in u["any"]] == sorted(r["no"] for r in u["any"]) for u in asks), asks[:2])
     last = [u for u in steps[-1]["uses"] if any(m["n"] == "Big block up" for r in u["any"] for m in r["m"])]
     check("ways: Cling Grip to the left and the block, Silk Soar alone but not had", last and {"n": "Cling Grip", "i": "Cling Grip", "d": "left"} in last[0]["any"][0]["m"] and any([m["n"] for m in r["m"]] == ["Silk Soar"] and r["no"] == 1 for r in last[0]["any"]), last)
+
+
+def flea_caravan():
     # The Flea Caravan's pin follows the save, and isn't shown before the player has met it
     check("caravan not met: no pin", caravan(CaravanTroupeLocation=0) is None, caravan(CaravanTroupeLocation=0))
     for n, area in enumerate(("The Marrow", "Greymoor", "Blasted Steps", "Fleatopia")):
@@ -136,32 +173,55 @@ def verdicts():
         rides = {s["scene"] for i in its.values() for l in i.get("route", {}).get("legs", []) for s in l["steps"] if s["t"] == "ride" and "Flea Caravan" in s["text"]}
         check(f"caravan at stop {at}: rides only from there on", rides <= set(stops[at:]), rides)
         tablet = its["Accept: Passing of the Age"]; check(f"caravan at stop {at}: Fleatopia reached", tablet["c"] == "reach" and tablet["route"]["legs"], tablet["c"])
+
+
+def souls():
+    stays = items(save())
     # What the wishes ask for, by what the save says of each wish
-    souls = ("Seeker's Soul", "Hermit's Soul", "Maiden's Soul")
-    def quests(*on, over=(), **kw): return save(QuestCompletionData={"savedData": [{"Name": n, "Data": {"IsAccepted": True, "IsCompleted": n in over}} for n in (*on, *over)]}, **kw)
-    def wishes(s): return {w["name"]: w for w in page_data(s)["wishes"]}
-    check("wish not on offer: no souls but the one lying free, Snare Setter is a tool", not any(n in stays for n in souls[1:]) and stays["Snare Setter"]["k"] == "Tool", stays["Snare Setter"]["k"])
+    names = ("Seeker's Soul", "Hermit's Soul", "Maiden's Soul")
+    check("wish not on offer: no souls but the one lying free, Snare Setter is a tool", not any(n in stays for n in names[1:]) and stays["Snare Setter"]["k"] == "Tool", stays["Snare Setter"]["k"])
     offer = items(quests(over=("Soul Snare Pre",)))
     expect("wish on offer", offer, "Accept: Silk and Soul", "reach", "Song_Enclave")
-    for n in souls[1:]:
+    for n in names[1:]:
         expect("wish not accepted", offer, n, "accept", text="ACCEPT FIRST: Silk and Soul")
         last = offer[n]["route"]["legs"][-1]["steps"][-1]; check(f"wish not accepted: route of {n} goes to its giver", last["scene"] == "Song_Enclave" and last["text"].startswith("Accept the wish"), last)
-    expect("wish not accepted, but lying free", offer, souls[0], "reach", "Shadow_Bilehaven_Room")
+    expect("wish not accepted, but lying free", offer, names[0], "reach", "Shadow_Bilehaven_Room")
     has = quests("Soul Snare", bag={"Snare Soul Swamp Bug": 1}); on = items(has)
-    check("wish accepted: four quest items", sorted(n for n, i in on.items() if i.get("for") == ["Silk and Soul"]) == sorted((*souls, "Snare Setter")) and {on[n]["k"] for n in (*souls, "Snare Setter")} == {"Quest item"}, on["Snare Setter"]["k"])
-    expect("wish accepted", on, souls[0], "taken"); expect("wish accepted", on, souls[1], "reach", "Belltown_basement_03"); expect("wish accepted", on, souls[2], "reach", "Bonetown")
+    check("wish accepted: four quest items", sorted(n for n, i in on.items() if i.get("for") == ["Silk and Soul"]) == sorted((*names, "Snare Setter")) and {on[n]["k"] for n in (*names, "Snare Setter")} == {"Quest item"}, on["Snare Setter"]["k"])
+    expect("wish accepted", on, names[0], "taken"); expect("wish accepted", on, names[1], "reach", "Belltown_basement_03"); expect("wish accepted", on, names[2], "reach", "Bonetown")
     check("wish accepted: tally", (wishes(has)["Silk and Soul"]["n"], wishes(has)["Silk and Soul"]["of"], wishes(has)["Silk and Soul"]["state"]) == (1, 4, "open"), wishes(has)["Silk and Soul"])
     full = items(quests("Soul Snare", tools=("Silk Snare",), bag={f"Snare Soul {n}": 1 for n in ("Swamp Bug", "Bell Hermit", "Churchkeeper")}))
     expect("all four had", full, "Hand in: Silk and Soul", "reach", "Song_Enclave"); check("not all had: nothing to hand in", "Hand in: Silk and Soul" not in on, "Hand in: Silk and Soul")
     over = items(quests(over=("Soul Snare",)))
-    check("wish done: souls gone, Snare Setter taken", not any(n in over for n in souls) and over["Snare Setter"]["c"] == "taken", over["Snare Setter"]["c"])
+    check("wish done: souls gone, Snare Setter taken", not any(n in over for n in names) and over["Snare Setter"]["c"] == "taken", over["Snare Setter"]["c"])
+
+
+def wish_parts():
+    stays = items(save())
     # Any 8 of the 14 bells will do: the count is the bag's, not the places'
     bells = quests("Shiny Bell Goomba", bag={"Silver Bellclapper": 5}); w = wishes(bells)["Silver Bells"]
     check("silver bells: 5 of 8, 14 places", (w["n"], w["of"], sum(n.startswith("Silver Bell #") for n in items(bells))) == (5, 8, 14), w)
+
+
+def wish_states():
+    stays = items(save())
     # A wish that waits for something says what, and its fight is not called reachable
     early3 = wishes(save())
     check("Act 3 wish waits for Act 3", early3["Dark Hearts"]["state"] == "later" and "Act 3" in early3["Dark Hearts"]["why"] and not any(n.startswith("Void Mass") for n in stays), early3["Dark Hearts"])
     expect("wish not on offer", stays, "Boss: Second Sentinel", "blocked", text="Final Audience")
+    check("Runtfeast gone once Broodfeast is done", "Runtfeast" not in wishes(quests(over=("Huntress Quest",))) and "Runtfeast" in early3, sorted(early3))
+    core = quests("Destroy Thread Cores", blackThreadWorld=True, EnemyJournalKillData={"list": [{"Name": "Black Thread Core", "Record": {"Kills": 3}}]})
+    core["sceneData"]["persistentBools"]["serializedList"] = [{"SceneName": "Ant_04_left", "ID": "Black_Thread_Core", "Value": True}]
+    got, w = items(core), wishes(core)["Dark Hearts"]
+    expect("void mass broken", got, "Void Mass #1", "taken"); check("void masses: 3 of 12 broken, 47 places", (w["n"], w["of"], sum(n.startswith("Void Mass") for n in got)) == (3, 12, 47), w)
+    age = items(quests("Mr Mushroom", blackThreadWorld=True, MushroomQuestFound1=True))
+    expect("in order", age, "Mister Mushroom 1", "taken"); expect("in order", age, "Mister Mushroom 2", "reach"); expect("in order", age, "Mister Mushroom 3", "after", text="Mister Mushroom 2")
+    rags = quests("Pilgrim Rags", bag={"Pilgrim Rag": 12}); expect("a wish with no places, all had", items(rags), "Hand in: Garb of the Pilgrims", "reach", "Bonetown")
+    w = wishes(quests("Huntress Quest", bag={"Enemy Morsel Seared": 20, "Enemy Morsel Speared": 4}))["Broodfeast"]; check("organs count up to what is asked of each", (w["n"], w["of"]) == (19, 60), w)
+
+
+def sentinel():
+    stays = items(save())
     # Its reward lies behind a gate that only opens for the wish (Hang_08, Noah's report 2026-12-30)
     kit = dict(bag={"Cog Heart Pieces": 3}, HasMelodyConductor=True, HasMelodyLibrarian=True, HasMelodyArchitect=True, hasSuperJump=True, blackThreadWorld=True)
     bind = lambda *on, **kw: items(quests(*on, over=("Songclave Donation 1", "Save Sherma"), **kit, **kw))
@@ -180,21 +240,19 @@ def verdicts():
     check("sentinel met twice: only a rest is left", why(**up | {"songChevalierEncounters": 2}).startswith("a rest at a bench"), why(**up | {"songChevalierEncounters": 2}))
     check("on offer: no steps left to it", not {wake, spa, high} & set(ready), sorted({wake, spa, high} & set(ready)))
     check("no Cogheart: nothing to wake it with", wake not in stays, stays.get(wake))
-    check("Runtfeast gone once Broodfeast is done", "Runtfeast" not in wishes(quests(over=("Huntress Quest",))) and "Runtfeast" in early3, sorted(early3))
-    core = quests("Destroy Thread Cores", blackThreadWorld=True, EnemyJournalKillData={"list": [{"Name": "Black Thread Core", "Record": {"Kills": 3}}]})
-    core["sceneData"]["persistentBools"]["serializedList"] = [{"SceneName": "Ant_04_left", "ID": "Black_Thread_Core", "Value": True}]
-    got, w = items(core), wishes(core)["Dark Hearts"]
-    expect("void mass broken", got, "Void Mass #1", "taken"); check("void masses: 3 of 12 broken, 47 places", (w["n"], w["of"], sum(n.startswith("Void Mass") for n in got)) == (3, 12, 47), w)
-    age = items(quests("Mr Mushroom", blackThreadWorld=True, MushroomQuestFound1=True))
-    expect("in order", age, "Mister Mushroom 1", "taken"); expect("in order", age, "Mister Mushroom 2", "reach"); expect("in order", age, "Mister Mushroom 3", "after", text="Mister Mushroom 2")
-    rags = quests("Pilgrim Rags", bag={"Pilgrim Rag": 12}); expect("a wish with no places, all had", items(rags), "Hand in: Garb of the Pilgrims", "reach", "Bonetown")
-    w = wishes(quests("Huntress Quest", bag={"Enemy Morsel Seared": 20, "Enemy Morsel Speared": 4}))["Broodfeast"]; check("organs count up to what is asked of each", (w["n"], w["of"]) == (19, 60), w)
+
+
+def wish_list():
     # The wish list itself: every place is on the map, every quest name is used once
     data = json.load(open(f"{ROOT}/logic/wishes.json"))["wishes"]; names = [i for w in data for i in w["ids"]]
     check("each quest in one wish", len(names) == len(set(names)), sorted(n for n in names if names.count(n) > 1))
     loc = json.load(gzip.open(os.environ["SSMAP_DATA"] + "/geo.json.gz"))["loc"]
     lost = [p.get("n") or p["check"] for w in data for p in w["parts"] + w.get("first", []) if (p.get("n") or p["check"]) not in loc]
     check("every part has a place, but for the Bell Eater's and Hatchery Rock's, which the map doesn't draw", lost == ["Boss: Bell Eater", "Hatchery Rock's treasure"], lost)
+
+
+def sea():
+    stays = items(save())
     # Sea of Sorrow: pins, but never a verdict or a route the logic can't back
     bay = quests("Bay Gull Eggs", "Courier Bay Access Pt2", over=("Bay Donation 1", "Courier Bay Access"), blackThreadWorld=True, bayIntroSequenceCompleted=True, bag={"Bay Gull Egg": 1})
     bay["sceneData"]["persistentBools"]["serializedList"] = [{"SceneName": "Bay_02", "ID": "Collectable Item Pickup Egg (4)", "Value": True}]
@@ -208,18 +266,68 @@ def verdicts():
     egg = got.get("Groll Egg #2", {}); check("bay: a pin and no route", egg.get("c") == "noroute" and egg["at"][2] == "exact" and "route" not in egg, egg)
     check("bay: handed in at Bellhart, with a route", got.get("Hand in: The Forgotten Sea", {}).get("c") == "reach", got.get("Hand in: The Forgotten Sea"))
     check("bay never found: no pins there", not any(i["c"] == "noroute" for i in stays.values()), [n for n, i in stays.items() if i["c"] == "noroute"])
-    return failed
+
+
+def odd_routes(d):
+    """What breaks a rule that every route keeps: one for all that can be had and for nothing else, from the last bench, each leg on from the one before."""
+    bench, odd = d["save"]["bench"]["scene"], []
+    for i in d["items"]:
+        r = i.get("route") or {"legs": [], "notes": []}; legs = [l["steps"] for l in r["legs"]]
+        if (i["c"] in ("reach", "tricky", "after", "accept", "wish")) != (bool(legs) and all(legs)): odd.append((i["n"], i["c"], f"{len(legs)} legs")); continue
+        if not legs or any("this path starts where" in n or "that part starts where" in n for n in r["notes"]): continue        # it says so itself
+        at = bench
+        for l in legs:
+            first = next(s["scene"] for s in l if s["t"] != "fight")
+            if first != at: odd.append((i["n"], f"starts in {first}, not {at}"))
+            at = l[-1]["scene"]
+    return odd
+
+
+def routes():
+    for name, s in (("mid Act 2", save()), ("Act 3", save(BoneBottomShopKeepLeft=True, blackThreadWorld=True)), ("another bench", save(respawnScene="Song_Enclave", blackThreadWorld=True))):
+        odd = odd_routes(page_data(s)); check(f"every route sound: {name}", not odd, odd[:5])
+    steps = lambda s, n: [x["text"] for l in items(s)[n]["route"]["legs"] for x in l["steps"] if x["t"] == "fight"]
+    got = steps(save(), "Bell Beast - Silk Heart"); check("a boss on the way is a step", "Bell Beast" in got, got)
+    n = "Bellshrine of Deep Docks"; got = steps(save(), n), steps(save(defeatedLace1=True), n); check("a beaten one is not", "Lace (Deep Docks)" in got[0] and "Lace (Deep Docks)" not in got[1], got)
+
+
+def coverage():
+    """The two selftests on one made-up save. The map's asks nothing of the save, so once is enough."""
+    text = json.dumps(save())
+    for f in ("ss-check.py", "ss-map/ss-map.py"):
+        r = tool(f"{ROOT}/{f}", "--selftest", text=text); check(f"{f} --selftest", not r.returncode, (r.stdout + r.stderr)[-600:])
 
 
 def real():
-    failed, saves = [], sorted(glob.glob(f"{snapshot.SAVES}/*.json"))
-    jobs = [(f, cmd) for f in saves for cmd in ([f"{ROOT}/ss-check.py"], ["-I", f"{ROOT}/ss-map/ss-map.py"])]
-    run = lambda job: subprocess.run([sys.executable, *job[1], "--selftest"], input=open(job[0]).read(), capture_output=True, text=True)
-    with ThreadPoolExecutor(6) as pool:
-        for (f, cmd), r in zip(jobs, pool.map(run, jobs)):
-            if r.returncode: failed.append(f); print("FAIL", os.path.basename(f), cmd[-1].rsplit("/")[-1], (r.stdout + r.stderr)[-600:])
-    print(f"selftests on {len(glob.glob(snapshot.SAVES + '/*.json'))} real saves: {len(set(failed))} failing")
-    return failed
+    """Every kept save: what it holds must be reachable, and its map must draw with sound routes."""
+    files = sorted(glob.glob(f"{snapshot.SAVES}/*.json")); texts = [open(f).read() for f in files]
+    tests = [POOL.submit(tool, f"{ROOT}/ss-check.py", "--selftest", text=t) for t in texts]; maps = [POOL.submit(draw, t) for t in texts]
+    for f, t, m in zip(map(os.path.basename, files), tests, maps):
+        r = t.result(); check(f"{f}: all it holds is reachable", not r.returncode, (r.stdout + r.stderr)[-600:])
+        try: odd = odd_routes(m.result())
+        except Exception as e: check(f"{f}: draws", False, e); continue
+        check(f"{f}: every route sound", not odd, odd[:5])
+    HERE.log.append((True, f"{len(files)} real saves"))
+
+
+GROUPS = {g.__name__: g for g in (shops, flags, one_way_wall, church, library, flea_caravan, souls, wish_parts, wish_states, sentinel, wish_list, sea, routes, coverage, real)}
+
+
+def run(group):
+    """(name, seconds, [(ok, line)]). A group that breaks fails by itself; the others still report."""
+    HERE.log, t = [], time.monotonic()
+    try: group()
+    except Exception: check(f"{group.__name__} broke off", False, traceback.format_exc())
+    return group.__name__, time.monotonic() - t, HERE.log
+
+
+def main(names):
+    if bad := set(names) - set(GROUPS): sys.exit(f"no group {', '.join(bad)}; there are: {', '.join(GROUPS)}")
+    todo, failed = [GROUPS[n] for n in names or GROUPS], []
+    with ThreadPoolExecutor(len(todo)) as groups:
+        for name, took, log in groups.map(run, todo):
+            print(f"--- {name}: {len(log)} in {took:.0f} s", *(l for _, l in log), sep="\n", flush=True); failed += [l for ok, l in log if not ok]
+    print(f"\n{len(failed)} failed", *failed, sep="\n"); return bool(failed)
 
 
 def page(chromium, out):
@@ -240,5 +348,6 @@ def page(chromium, out):
 
 
 if __name__ == "__main__":
+    os.nice(10)                                              # it takes every core: leave them to a running game first
     if sys.argv[1:2] == ["--page"]: page(*sys.argv[2:4])
-    sys.exit(bool(verdicts() + real()))
+    sys.exit(main(sys.argv[1:]))

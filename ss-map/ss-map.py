@@ -372,7 +372,7 @@ if __name__ == "__main__":
     if sys.argv[1:] == ["--selftest"]: selftest()
     D = data()
     D["ask"] = {"cwd": os.environ.get("SSMAP_CLAUDE_CWD"), "url": os.environ.get("SSMAP_URL")}
-    if sys.argv[1:] == ["--json"]: json.dump(D, sys.stdout); sys.exit()
+    if sys.argv[1:] == ["--json"]: sys.stdout.write(json.dumps(D)); sys.exit()      # not json.dump: that is several times slower
     art = f"{DATA}/art"
     D["icons"] = {k[1]: "data:image/png;base64," + b64(f"{art}/pins/{k[1]}.png") for k in KINDS} | {k: "data:image/png;base64," + b64(f"{art}/pins/{f}.png") for k, f in
                   (("bench", "Benches"), ("bellway", "Bellways"), ("ventrica", "Ventrica"), ("Hermit's Soul", "Bellhermit Soul"), ("Architect's Melody", "Architect Melody"), ("Vaultkeeper's Melody", "Vaultkeeper Melody"), ("rosaries", "Rosaries"), ("craftmetal", "Craftmetal"), ("oil", "Pale Oil"), ("trader", "Merchants"))}

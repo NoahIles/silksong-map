@@ -9,7 +9,7 @@ REACHABLE = with what the save holds. TRICKY = also needs precise movement or an
 AFTER x = x is itself obtainable now, get it first. ACCEPT FIRST = a wish on offer has to be accepted. BLOCKED = needs something not obtainable yet.
 Fights are assumed winnable and are listed on the path. Rosary prices are assumed affordable.
 """
-import gzip, json, os, re, sys
+import functools, gzip, json, os, re, sys
 from collections import deque
 
 G = json.load(gzip.open(os.path.join(os.path.dirname(os.path.realpath(__file__)), "logic", "ss_graph.json.gz")))
@@ -238,7 +238,7 @@ def atom(a, tier):
     return None, None
 
 
-def compile_dnf(dnf, tier):
+def compile_dnf(dnf, tier, atom=atom):
     """[(frozenset(events), frozenset(items))] for the clauses possible at this tier."""
     out = []
     for clause in dnf or []:
@@ -258,11 +258,12 @@ def compile_dnf(dnf, tier):
 class World:
     """The graph at one difficulty tier. reach(extra) = nodes and events reachable with the save plus `extra` items."""
     def __init__(self, tier):
-        self.memo, self.edges = {}, {}
-        for a, b, r in G["edges"]: self.edges.setdefault(a, []).append((b, compile_dnf(r["dnf"], tier)))
+        self.memo, self.edges, once = {}, {}, functools.cache(atom)      # the same few terms in thousands of ways; not kept, as --selftest changes HAVE between worlds
+        compile = lambda dnf: compile_dnf(dnf, tier, once)
+        for a, b, r in G["edges"]: self.edges.setdefault(a, []).append((b, compile(r["dnf"])))
         self.events = {}
-        for i, label, kind, node, r in G["events"]: self.events.setdefault(node, []).append((i, compile_dnf(r["dnf"], tier)))
-        self.checks = {n: [(node, compile_dnf(d, tier)) for node, d, _ in v] for n, v in CHECKS.items()}
+        for i, label, kind, node, r in G["events"]: self.events.setdefault(node, []).append((i, compile(r["dnf"])))
+        self.checks = {n: [(node, compile(d)) for node, d, _ in v] for n, v in CHECKS.items()}
 
     def reach(self, extra=frozenset(), collect=False, ban=frozenset()):
         key = frozenset(extra), collect, frozenset(ban)
@@ -270,24 +271,32 @@ class World:
         return self.memo[key]
 
     def _reach(self, extra, collect, ban):
-        ok = lambda cl: next((c for c in cl if c[0] <= got and c[1] <= items), None)
+        def ok(cl):                                          # called a million times a map: a loop is twice as fast as next() on a generator
+            for c in cl:
+                if c[0] <= got and c[1] <= items: return c
         items, got, came = set(extra), set(), {n: None for n in G["start"]}
         keys = [c for n in self.checks if "Simple Key" in n and not taken(n) for c in self.checks[n]] if collect and "Simple Key" not in ban else []
         metal = [c for n in self.checks if METAL.search(n) and not taken(n) for c in self.checks[n]] if collect and "Craftmetal" not in ban else []
         waiting_items = [n for n in self.checks if n in NEEDED and not HAVE.get(n) and n not in ban] if collect else []
+        left = {}                                            # node -> its events and ways still shut when last looked at: nothing else can change
         while True:
             size = len(came), len(got), len(items)
             for a in G["arrivals"]:
                 if ((a.get("act") != "Act: 3" or ACT >= 3) and ("event" not in a or a["event"] in got)): came.setdefault(a["node_id"], None)
-            q = deque(came)
+            q = deque(n for n in came if left.get(n, True))
             while q:  # breadth first, so `came` gives a short path within each round
                 n = q.popleft()
-                for i, cl in self.events.get(n, ()):
-                    if i not in got and ok(cl): got.add(i)
-                for b, cl in self.edges.get(n, ()):
-                    if b not in came:
-                        c = ok(cl)
-                        if c: came[b] = (n, c); q.append(b)
+                events, edges = left.get(n) or (self.events.get(n, ()), self.edges.get(n, ()))
+                shut_events, shut_edges = [], []
+                for e in events:
+                    if e[0] in got: continue
+                    if ok(e[1]): got.add(e[0])
+                    else: shut_events.append(e)
+                for e in edges:
+                    if e[0] in came: continue
+                    if c := ok(e[1]): came[e[0]] = (n, c); q.append(e[0])
+                    else: shut_edges.append(e)
+                left[n] = (shut_events, shut_edges) if shut_events or shut_edges else None
             for n in waiting_items:
                 if n not in items and any(node in came and ok(cl) for node, cl in self.checks[n]): items.add(n)
             if any(node in came and ok(cl) for node, cl in keys): items.update(DOORS, ["Simple Key"])
@@ -408,6 +417,7 @@ SCENE = {c[0].split("#")[0]: G["locations"][n]["scene"] for n, v in CHECKS.items
 
 def shut(a, b, events):
     """Does this way from a to b need something done inside b's room (a switch, a wall broken from there), and the save has never been in it?"""
+    if not events: return False
     here, there = a.split("#")[0], b.split("#")[0]
     return here != there and there in SCENE and SCENE[there].lower() not in SEEN and any(e in EVENT and EVENT[e][2].split("#")[0] == there for e in events)
 
@@ -421,24 +431,31 @@ TODO = {e for e, (_, on) in SWITCH.items() if not on}
 TODO_AT = {EVENT[e][2] for e in TODO}
 
 
+WALKS = {}                                                   # (state, world, start) -> a search to go on with: a map asks for hundreds of paths from the same bench
 def walk(node, st, w, start=None):
     """[(node, clause used to get there or None)] from `start` nodes (default: the last bench; the game's start if the logic has no room for it)."""
     _, got, items = st
-    ok = lambda a, b, cl, hit: next((c for c in cl if c[0] <= got and c[1] <= items and c[0] & TODO <= hit and not shut(a, b, c[0])), None)
+    def ok(a, b, cl, hit):
+        for c in cl:
+            if c[0] <= got and c[1] <= items and c[0] & TODO <= hit and not shut(a, b, c[0]): return c
     def at(n, hit):                                          # a place, and the switches of TODO hit by then, with those within reach there
         while n in TODO_AT and (more := {i for i, cl in w.events.get(n, ()) if i in TODO and i not in hit and ok(n, n, cl, hit)}): hit = hit | more
         return n, hit
     if start is None:
         here = {c[0].split("#")[0] for n, v in CHECKS.items() if G["locations"].get(n, {}).get("scene") == P["respawnScene"] for c in v}
         start = [n for n in st[0] if n.split("#")[0] in here]
-    came = {at(n, frozenset()): None for n in start}
-    q, end = deque(came), next((s for s in came if s[0] == node), None)
-    while q and not end:
+    key = id(st), id(w), tuple(start)
+    if key not in WALKS:
+        came = {at(n, frozenset()): None for n in start}; first = {}
+        for t in came: first.setdefault(t[0], t)
+        WALKS[key] = came, first, deque(came), st, w         # st and w: kept, so their ids stay theirs
+    came, first, q, *_ = WALKS[key]
+    while q and node not in first:
         s = q.popleft()
         for b, cl in w.edges.get(s[0], ()):
             if (c := ok(s[0], b, cl, s[1])) and (t := at(b, s[1])) not in came:
-                came[t] = (s, c); q.append(t)
-                if b == node: end = t; break
+                came[t] = (s, c); q.append(t); first.setdefault(b, t)
+    end = first.get(node)
     if not end: came, end = {(n, None): v and ((v[0], None), v[1]) for n, v in st[0].items()}, (node, None)
     out, n = [], end
     while n:

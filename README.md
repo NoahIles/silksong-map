@@ -50,10 +50,15 @@ Fights are assumed winnable and shop prices affordable: a REACHABLE ware may cos
 ## Checking a change
 
 ```bash
-nix flake check -L     # what CI runs: verdicts on made-up saves, then a made-up save through to a clicked-through page
-python3 tests/snapshot.py   # keep copies of your saves and restore points in ~/.local/share/silksong-map/saves
-SSMAP_DATA=$(nix build --no-link --print-out-paths .#data) python3 tests/run.py    # the verdicts, plus both selftests on each kept save
+nix flake check -L                   # what CI runs: verdicts on made-up saves, and one of them through to a clicked-through page
+nix run .#test-silksong              # the verdicts again, plus every kept save: all it holds is reachable, and its routes are sound
+nix run .#test-silksong -- souls sea # only these groups of tests, while you work on something (a wrong name lists them)
+python3 tests/snapshot.py            # keep copies of your saves and restore points in ~/.local/share/silksong-map/saves
 ```
+
+Run one group while you work and `nix flake check` once at the end. Nix remembers a check that passed: it runs again only
+if a file it reads has changed, so a second run, or one after an edit to this README, is over at once.
+`tests/run.py` and `ss-map/ui-check.py` run their groups at the same time, so a group must not lean on another.
 
 The selftests only catch a pickup you have being called unreachable. A pickup wrongly called reachable is caught only if
 `tests/run.py` expects otherwise, so add a line there for each one found in game.
