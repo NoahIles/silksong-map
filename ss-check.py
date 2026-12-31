@@ -62,6 +62,18 @@ INTS = {(b["SceneName"].lower(), b["ID"]): b["Value"] for b in (S["sceneData"].g
 if not done("Coral_32", "Coral Crust Wall Tall"):
     top = "blasted-steps/pre-last-judge-room#top-entrance"
     G["edges"] = [e for e in G["edges"] if not (e[1] == top and e[0].startswith(top.split("#")[0]))]
+# The Flea Caravan takes Hornet along only when it moves on, one stop at a time and never back (Fleatopia is its last). The logic
+# has it as a fast travel between all its stops, and as an arrival at each: keep only the moves still to come.
+TROUPE = P.get("CaravanTroupeLocation", 0)                    # 0 The Marrow, 1 Greymoor, 2 Blasted Steps, 3 Fleatopia
+STOPS = ["the-marrow/the-marrow-flea-caravan#flea-floor", "greymoor/greymoor-entry-to-bellhart#bottom-left-section", "blasted-steps/last-judge-arena#room", "putrified-ducts/fleatopia#fleatopia"]
+MOVES = [("event:mapper/4bd95899-f90e-47f9-bc51-40ba084b1c1c", "event:mapper/reviewed:lost-fleas-completed"),   # what the logic calls each move
+         ("event:mapper/123d9710-aa70-4bea-8091-c648ad232aad", "event:mapper/reviewed:caravan-left-greymoor"),
+         ("event:mapper/7b955c23-423d-441a-a521-07dae8454a02", "event:mapper/reviewed:caravan-reached-fleatopia")]
+CARTS = "fast-travel/flea-caravan#"                           # its #room leads on to Varga's cart and Kratt's spa, wherever the caravan is
+G["arrivals"] = [a for a in G["arrivals"] if a["node_id"] not in STOPS]
+G["edges"] = [e for e in G["edges"] if not (e[0] == CARTS + "room" and e[1] in STOPS) and not (e[1] == CARTS + "room" and e[0] in STOPS[:TROUPE])]
+for i in range(TROUPE, len(MOVES)):
+    G["edges"] += [[STOPS[i], f"{CARTS}move-{i + 1}", {"raw": "", "dnf": [[MOVES[i][0]]]}], [f"{CARTS}move-{i + 1}", STOPS[i + 1], {"raw": "", "dnf": [[]]}]]
 ACT = 3 if g("act3_wokeUp") or g("blackThreadWorld") else 2 if g("act2Started") else 1
 
 # Names the logic uses -> what the save says. Field and asset names come from the mod's ItemSet.cs.
@@ -185,7 +197,8 @@ CRESTKIND = re.compile(r"(?:(hunter|reaper|wanderer|beast|witch|architect|shaman
 OWNED = {"event:mapper/owned/crown-fragment": HAVE["Crown Fragment"], "event:mapper/owned/bellhome-key": g("BelltownHouseUnlocked"),
          "event:mapper/owned/broodmothers-eye": "Broodmother Remains" in BAG,
          "event:mapper/visit-shellwood": g("visitedShellwood"), "event:mapper/visit-greymoor": g("visitedGreymoor"),
-         "event:mapper/visit-blasted-steps": any(s.startswith("Coral_19") for s in P["scenesVisited"]), "event:mapper/visit-sinners-road": g("visitedDustpens")}
+         "event:mapper/visit-blasted-steps": any(s.startswith("Coral_19") for s in P["scenesVisited"]), "event:mapper/visit-sinners-road": g("visitedDustpens"),
+         **{e: True for move in MOVES[:TROUPE] for e in move}}
 # Who hands over a missing item: the logic's check of the same name, apart from these.
 CHECKS = {}
 for n, node, r in G["checks"]: CHECKS.setdefault(n, []).append((node, r["dnf"], r["raw"]))

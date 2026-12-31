@@ -129,6 +129,13 @@ def verdicts():
     check("caravan not met: no pin", caravan(CaravanTroupeLocation=0) is None, caravan(CaravanTroupeLocation=0))
     for n, area in enumerate(("The Marrow", "Greymoor", "Blasted Steps", "Fleatopia")):
         got = caravan(SeenFleaCaravan=True, CaravanTroupeLocation=n); check(f"caravan at {area}", got and got["area"] == area and len(got["at"]) == 2, got)
+    # It gives a ride only when it moves on: none from a stop it has left, and none at all once it is in Fleatopia
+    stops = ["Bone_10", "Greymoor_08", "Coral_Judge_Arena"]
+    for at in range(4):
+        its = items(save(respawnScene="Bonetown", blackThreadWorld=True, hasSuperJump=True, UnlockedAqueductStation=at == 3, SeenFleaCaravan=True, CaravanTroupeLocation=at, **{f"SavedFlea_{n}": True for n in range(30)}))
+        rides = {s["scene"] for i in its.values() for l in i.get("route", {}).get("legs", []) for s in l["steps"] if s["t"] == "ride" and "Flea Caravan" in s["text"]}
+        check(f"caravan at stop {at}: rides only from there on", rides <= set(stops[at:]), rides)
+        tablet = its["Accept: Passing of the Age"]; check(f"caravan at stop {at}: Fleatopia reached", tablet["c"] == "reach" and tablet["route"]["legs"], tablet["c"])
     # What the wishes ask for, by what the save says of each wish
     souls = ("Seeker's Soul", "Hermit's Soul", "Maiden's Soul")
     def quests(*on, over=(), **kw): return save(QuestCompletionData={"savedData": [{"Name": n, "Data": {"IsAccepted": True, "IsCompleted": n in over}} for n in (*on, *over)]}, **kw)
