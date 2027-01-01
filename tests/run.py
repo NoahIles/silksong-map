@@ -291,6 +291,17 @@ def routes():
     n = "Bellshrine of Deep Docks"; got = steps(save(), n), steps(save(defeatedLace1=True), n); check("a beaten one is not", "Lace (Deep Docks)" in got[0] and "Lace (Deep Docks)" not in got[1], got)
 
 
+def fallen_tower():
+    # Act 3's rubble shuts the Terminus off from Lace's tower and the old Cradle (Noah's report 2026-12-31)
+    kit = dict(respawnScene="Bellway_City", defeatedLaceTower=True, defeatedCogworkDancers=True, UnlockedCityBellwayTube=True, hasSuperJump=True, HasMelodyConductor=True, HasMelodyLibrarian=True,
+               HasMelodyArchitect=True, UnlockedSongTube=True, UnlockedEnclaveTube=True, bag={"Cog Heart Pieces": 3})
+    scenes = lambda s: [x["scene"] for l in items(s)["Wake the Second Sentinel"]["route"]["legs"] for x in l["steps"]]
+    two, three = scenes(save(**kit)), scenes(save(**kit, blackThreadWorld=True))
+    check("Act 2: through Lace's tower", "Song_Tower_01" in two, two); check("Act 3: not through Lace's tower", "Song_Tower_01" not in three and three[-1] == "Cog_10", three)
+    # Act 3 comes by the snare, which finishes another quest than the one that sent Hornet up
+    snare = wishes(quests("Citadel Ascent Silk Defeat", over=("Silk Defeat Snare",), blackThreadWorld=True)).get("Pale Monarch", {}); check("Grand Mother Silk snared: Pale Monarch done", snare.get("state") == "done" and snare["n"] == 1, snare)
+
+
 def coverage():
     """The two selftests on one made-up save. The map's asks nothing of the save, so once is enough."""
     text = json.dumps(save())
@@ -310,7 +321,7 @@ def real():
     HERE.log.append((True, f"{len(files)} real saves"))
 
 
-GROUPS = {g.__name__: g for g in (shops, flags, one_way_wall, church, library, flea_caravan, souls, wish_parts, wish_states, sentinel, wish_list, sea, routes, coverage, real)}
+GROUPS = {g.__name__: g for g in (shops, flags, one_way_wall, church, library, flea_caravan, souls, wish_parts, wish_states, sentinel, wish_list, sea, routes, fallen_tower, coverage, real)}
 
 
 def run(group):

@@ -75,6 +75,11 @@ G["edges"] = [e for e in G["edges"] if not (e[0] == CARTS + "room" and e[1] in S
 for i in range(TROUPE, len(MOVES)):
     G["edges"] += [[STOPS[i], f"{CARTS}move-{i + 1}", {"raw": "", "dnf": [[MOVES[i][0]]]}], [f"{CARTS}move-{i + 1}", STOPS[i + 1], {"raw": "", "dnf": [[]]}]]
 ACT = 3 if g("act3_wokeUp") or g("blackThreadWorld") else 2 if g("act2Started") else 1
+# Act 3 brings down Lace's tower and the old Cradle, and its rubble shuts the way there from the Terminus (tube_hub.bundle, "Black Thread World").
+# The logic still walks through them.
+FALLEN = {"the-cradle/" + r for r in ("lace-2-fight", "act2-gms-arena", "act2-cradle-connector-hallway", "act2-cradle-left-shaft", "weaver-jail-lore-room")} if ACT >= 3 else set()
+fallen = lambda node: node.split("#")[0] in FALLEN
+G["edges"] = [e for e in G["edges"] if not fallen(e[0]) and not fallen(e[1])]
 
 # Names the logic uses -> what the save says. Field and asset names come from the mod's ItemSet.cs.
 HAVE = {
@@ -563,7 +568,7 @@ def summary():
 
 
 def selftest():
-    got = [n for n in CHECKS if taken(n)]
+    got = [n for n in CHECKS if taken(n) and not all(fallen(c[0]) for c in CHECKS[n])]  # had before the place fell
     COUNT["craftmetal"] = max(COUNT["craftmetal"], 1)        # what a bought thing cost is no longer in the bag
     HAVE.update({"Craftmetal": True, "Ruined Tool": True})
     failed = False
