@@ -122,6 +122,12 @@ def reload(pg, b):
     seen = lambda: (state(), pg.locator(".pin").count(), pg.locator(".spot").count())
     before = seen(); pg.reload(); pg.wait_for_timeout(1500)
     ok("filters survive a reload", seen() == before, [before, seen()])
+    view = lambda: pg.evaluate("(() => { const c = SSMAP.map.getCenter(); return [c.lng, -c.lat, SSMAP.map.getZoom()].map((v) => +v.toFixed(1)); })()")
+    near = lambda a, b: all(abs(x - y) < 2 for x, y in zip(a[:2], b)) and a[2] == b[2]
+    for name, do in (("with nothing picked", ""), ("with a route open", "SSMAP.pick(SSMAP.items.find((i) => i.route)); ")):
+        pg.evaluate("() => { " + do + "SSMAP.map.setView([-1149, 954], 0.8, { animate: false }); }"); was = view(); pg.reload(); pg.wait_for_timeout(1500)
+        ok(f"the view survives a reload {name}", was[2] == 0.8 and near(view(), was), [was, view()])
+    link = pg.url; pg.goto("about:blank"); pg.goto(link); pg.wait_for_timeout(1500); ok("a link opened afresh goes to its target", not near(view(), was), view())
 
 
 def phone(pg, b):

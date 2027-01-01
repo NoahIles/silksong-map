@@ -495,6 +495,10 @@
   const [want, part] = decodeURIComponent(location.hash.slice(1)).toLowerCase().split('|'), named = (l, k, n) => n && l.find((o) => o[k].toLowerCase() === n);
   const asked = !want ? null : named(D.wishes, 'name', want.replace(/^wish:/, '')), item = !want || want.startsWith('wish:') ? null : named(D.items, 'n', want) || (!asked && D.items.find((i) => i.c !== 'taken' && (i.n + ' ' + i.scene).toLowerCase().includes(want)));
   if (item) pick(item); else if (asked) show(asked, named(asked.all.filter((i) => !i.bare), 'n', part) || null);
+  // A reload, by hand or for a newer map, keeps the view; a link opened afresh still goes to what it names.
+  const VIEW = 'ssmap-view';
+  if (performance.getEntriesByType('navigation')[0]?.type === 'reload') try { const [lat, lng, zoom] = JSON.parse(sessionStorage.getItem(VIEW)); map.setView([lat, lng], zoom, { animate: false }); } catch { /* nothing kept */ }
+  map.on('moveend', () => { const c = map.getCenter(); try { sessionStorage.setItem(VIEW, JSON.stringify([c.lat, c.lng, map.getZoom()])); } catch { /* not kept */ } });
   if (location.protocol === 'https:') {                     // hosted: reload when a newer map is up, the #target brings the route back
     let seen;
     const check = async () => {
