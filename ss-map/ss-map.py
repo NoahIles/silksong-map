@@ -12,6 +12,7 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 spec = importlib.util.spec_from_file_location("sscheck", f"{HERE}/../ss-check.py"); C = importlib.util.module_from_spec(spec); spec.loader.exec_module(C)
 DATA = os.environ["SSMAP_DATA"]                              # art, room outlines and js traced from the game: built by package.nix, never committed
 GEO = json.load(gzip.open(f"{DATA}/geo.json.gz"))
+C.start_at({r for r, s in GEO["rooms"].items() if s == C.P["respawnScene"]})
 G, P = C.G, C.P
 C.SCENE.update({r: s for r, s in GEO["rooms"].items() if s})
 

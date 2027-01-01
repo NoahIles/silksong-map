@@ -80,6 +80,15 @@ ACT = 3 if g("act3_wokeUp") or g("blackThreadWorld") else 2 if g("act2Started") 
 FALLEN = {"the-cradle/" + r for r in ("lace-2-fight", "act2-gms-arena", "act2-cradle-connector-hallway", "act2-cradle-left-shaft", "weaver-jail-lore-room")} if ACT >= 3 else set()
 fallen = lambda node: node.split("#")[0] in FALLEN
 G["edges"] = [e for e in G["edges"] if not fallen(e[0]) and not fallen(e[1])]
+# Ballow hands over the Diving Bell Key for the asking: no location gives it, so the logic's item is the event of getting it.
+# Nothing in the logic sets off its event of having the Everbloom, so that one is the item.
+NAMED = {"received:Diving Bell Key": next(e[0] for e in G["events"] if e[1] == "diving bell key"), "event:mapper/owned/everbloom": "received:Everbloom"}
+for r in [e[2] for e in G["edges"]] + [e[4] for e in G["events"]]: r["dnf"] = [[NAMED.get(a, a) for a in cl] for cl in r["dnf"] or []]
+# The bell breaks on its way down and the shaft back up closes behind Hornet: after that only the Everbloom gets it going again
+# (dock_12.bundle, "Diving Bell/States"; abyss_09.bundle, "Ascent_Complete").
+if g("completedAbyssAscent"):
+    for a, b, r in G["edges"]:
+        if b == "the-abyss/abyss-diving-bell-fixed#room" and a.startswith("deep-docks/"): r.update(raw="Have Everbloom", dnf=[["received:Everbloom"]])
 
 # Names the logic uses -> what the save says. Field and asset names come from the mod's ItemSet.cs.
 HAVE = {
@@ -87,7 +96,7 @@ HAVE = {
  "Clawline": g("hasHarpoonDash"), "Swift Step": g("hasDash"), "Drifter's Cloak": g("hasBrolly"),
  "Needolin": g("hasNeedolin"), "Needle Strike": g("hasChargeSlash"), "Silkspear": g("hasNeedleThrow"),
  "Thread Storm": g("hasThreadSphere"), "Sharpdart": g("hasSilkCharge"), "Rune Rage": g("hasSilkBomb"),
- "Cross Stitch": g("hasParry"), "Pale Nails": g("hasSilkBossNeedle"), "Elegy of the Deep": g("UnlockedFastTravelTeleport"),
+ "Cross Stitch": g("hasParry"), "Pale Nails": g("hasSilkBossNeedle"), "Elegy of the Deep": g("hasNeedolinMemoryPowerup"), "Beastling Call": g("UnlockedFastTravelTeleport"),
  "White Key": g("collectedWardKey"), "Surgeon's Key": g("collectedWardBossKey"), "Architect's Key": g("PurchasedArchitectKey"),
  "Key of Indolent": g("HasSlabKeyA"), "Key of Heretic": g("HasSlabKeyB"), "Key of Apostate": g("HasSlabKeyC"),
  "Vaultkeeper's Melody": g("HasMelodyLibrarian"), "Architect's Melody": g("HasMelodyArchitect"), "Conductor's Melody": g("HasMelodyConductor"),
@@ -153,7 +162,7 @@ HAVE["Simple Key (Deep Docks)"] |= done("Room_Forge", "dock_sealed_gate")
 HAVE["Simple Key (Wormways)"] |= done("Crawl_02", "aspid_sealed_gate_stone")
 HAVE["Simple Key (Green Prince)"] |= done("Dust_02", "Prince Cell Door")
 
-FLEAS = sum(1 for k, v in P.items() if k.startswith("SavedFlea_") and v)
+FLEAS = sum(1 for k, v in P.items() if k.startswith("SavedFlea_") and v) + sum(map(g, ("CaravanLechSaved", "tamedGiantFlea", "MetTroupeHunterWild")))  # Kratt, the Huge Flea and Vog have flags of their own
 ACCEPTED = {n for n, d in saved("QuestCompletionData").items() if d["IsAccepted"]}
 KILLS = {e["Name"]: e["Record"]["Kills"] for e in (P.get("EnemyJournalKillData") or {}).get("list", [])}
 
@@ -205,6 +214,9 @@ OWNED = {"event:mapper/owned/crown-fragment": HAVE["Crown Fragment"], "event:map
          "event:mapper/0579d689-67d7-443a-a85b-916aa61ccabe": "Wood Witch Curse" in QUESTS,
          "event:mapper/visit-shellwood": g("visitedShellwood"), "event:mapper/visit-greymoor": g("visitedGreymoor"),
          "event:mapper/visit-blasted-steps": any(s.startswith("Coral_19") for s in P["scenesVisited"]), "event:mapper/visit-sinners-road": g("visitedDustpens"),
+         # ways only opened from inside Shellwood's basement: once open, they are ways in
+         **{e[0]: done("Mosstown_03", {"Breakable Roof Diddy Basement": "Shellwood Twig Wall", "Blast Rock Exit Blockade": "explode_wall"}[e[1]])
+            for e in G["events"] if e[1] in ("Breakable Roof Diddy Basement", "Blast Rock Exit Blockade") and "diddy-basement" in e[3]},
          **{e: True for move in MOVES[:TROUPE] for e in move}}
 # Who hands over a missing item: the logic's check of the same name, apart from these.
 CHECKS = {}
@@ -387,6 +399,11 @@ for n in MOVED:
 
 # --- verdicts -------------------------------------------------------------------------------------
 WORLDS, STATE = {}, {}
+def start_at(rooms):
+    """The last bench is where Hornet stands, so it counts as reached even if the logic knows no way in (one opened from the far side, say)."""
+    if any(n.split("#")[0] in rooms for n in state(0, False)[1][0]): return
+    G["start"] += [e[3] for e in G["events"] if e[2] == "bench" and e[3].split("#")[0] in rooms] or [n for r in sorted(rooms) for n in NODES.get(r, [])]
+    WORLDS.clear(); STATE.clear()
 def state(tier, collect):
     if tier not in WORLDS: WORLDS[tier] = World(tier)
     if (tier, collect) not in STATE: STATE[tier, collect] = WORLDS[tier].reach(collect=collect)
@@ -570,9 +587,9 @@ def summary():
 
 
 def selftest():
-    got = [n for n in CHECKS if taken(n) and not all(fallen(c[0]) for c in CHECKS[n])]  # had before the place fell
+    got = [n for n in CHECKS if taken(n) and not sea(n) and not all(fallen(c[0]) for c in CHECKS[n])]  # not where the logic has no rooms, nor where the place has fallen since
     COUNT["craftmetal"] = max(COUNT["craftmetal"], 1)        # what a bought thing cost is no longer in the bag
-    HAVE.update({"Craftmetal": True, "Ruined Tool": True})
+    HAVE.update({"Craftmetal": True, "Ruined Tool": True, "Everbloom": True})  # the last: the Abyss is shut again until then
     failed = False
     for tier in (0, 1):
         w, st = state(tier, False)

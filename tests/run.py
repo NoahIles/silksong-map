@@ -283,6 +283,7 @@ def odd_routes(d):
     """What breaks a rule that every route keeps: one for all that can be had and for nothing else, from the last bench, each leg on from the one before."""
     bench, odd = d["save"]["bench"]["scene"], []
     for i in d["items"]:
+        if i["c"] in ("accept", "after") and (i["scene"] or "").startswith("Bay_") and "route" not in i: continue                # Sea of Sorrow: a pin and no route, whatever comes first
         r = i.get("route") or {"legs": [], "notes": []}; legs = [l["steps"] for l in r["legs"]]
         if (i["c"] in ("reach", "tricky", "after", "accept", "wish")) != (bool(legs) and all(legs)): odd.append((i["n"], i["c"], f"{len(legs)} legs")); continue
         if not legs or any("this path starts where" in n or "that part starts where" in n for n in r["notes"]): continue        # it says so itself
@@ -302,6 +303,11 @@ def routes():
     n = "Bellshrine of Deep Docks"; got = steps(save(), n), steps(save(defeatedLace1=True), n); check("a beaten one is not", "Lace (Deep Docks)" in got[0] and "Lace (Deep Docks)" not in got[1], got)
 
 
+def verdict_cli(s, n):
+    """ss-check.py's first line on one location, for what the map doesn't pin."""
+    return tool(f"{ROOT}/ss-check.py", n, text=json.dumps(s)).stdout.split("\n")[0]
+
+
 def fallen_tower():
     # Act 3's rubble shuts the Terminus off from Lace's tower and the old Cradle (Noah's report 2026-12-31)
     kit = dict(respawnScene="Bellway_City", defeatedLaceTower=True, defeatedCogworkDancers=True, UnlockedCityBellwayTube=True, hasSuperJump=True, HasMelodyConductor=True, HasMelodyLibrarian=True,
@@ -311,6 +317,30 @@ def fallen_tower():
     check("Act 2: through Lace's tower", "Song_Tower_01" in two, two); check("Act 3: not through Lace's tower", "Song_Tower_01" not in three and three[-1] == "Cog_10", three)
     # Act 3 comes by the snare, which finishes another quest than the one that sent Hornet up
     snare = wishes(quests("Citadel Ascent Silk Defeat", over=("Silk Defeat Snare",), blackThreadWorld=True)).get("Pale Monarch", {}); check("Grand Mother Silk snared: Pale Monarch done", snare.get("state") == "done" and snare["n"] == 1, snare)
+
+
+def abyss():
+    # The bell takes Hornet down once, then only with the Everbloom (Noah's save failed the selftest, 2026-12-31)
+    kit = dict(blackThreadWorld=True, UnlockedDocksStation=True, defeatedLace1=True); soar = "Silk Soar"; cache = "The Abyss - Shell Shard Cache #1"
+    down = items(save(**kit)); expect("Act 3 begun, the key not fetched yet", down, soar, "reach"); expect("no Everbloom", down, "The last dive", "after", text="Everbloom")
+    up = dict(kit, hasSuperJump=True, completedAbyssAscent=True)
+    v = lambda *bag: verdict_cli(save(bag={b: 1 for b in bag}, **up), cache)
+    check("back up, no Everbloom: the Abyss is shut", "REACHABLE" not in v() and "Everbloom" in v(), v()); check("back up, with the Everbloom: open", "REACHABLE" in v("White Flower"), v("White Flower"))
+    # Three of the 30 fleas have flags of their own, and the basement under Shellwood is entered by a way only opened from inside
+    egg = "Egg of Flealia"; fleas = {f"SavedFlea_{i}": True for i in range(27)} | dict(CaravanTroupeLocation=3)
+    check("27 fleas: no egg", "REACHABLE" not in verdict_cli(save(**fleas), egg), verdict_cli(save(**fleas), egg))
+    fleas |= dict(CaravanLechSaved=True, tamedGiantFlea=True, MetTroupeHunterWild=True); check("with Kratt, the Huge Flea and Vog: 30", "REACHABLE" in verdict_cli(save(**fleas), egg), verdict_cli(save(**fleas), egg))
+    keelal = "Relic: Weaver Effigy (Keelal, Shellwood)"; s = save(); check("basement roof whole: no way in", "REACHABLE" not in verdict_cli(s, keelal), verdict_cli(s, keelal))
+    s["sceneData"]["persistentBools"]["serializedList"] = [{"SceneName": "Mosstown_03", "ID": "Shellwood Twig Wall", "Value": True}]; check("basement roof broken: a way in", "REACHABLE" in verdict_cli(s, keelal), verdict_cli(s, keelal))
+
+
+def last_bench():
+    # Resting in the basement under Shellwood, come in by the witch's chapel: the logic has no way in, but that is where routes start
+    for scene in ("Shellwood_25b", "Shellwood_25"):
+        d = page_data(save(respawnScene=scene, blackThreadWorld=True)); odd = odd_routes(d); check(f"routes start from {scene}", not odd and any(i.get("route") for i in d["items"]), odd[:5])
+    # Two songs, two flags (EN_UI: INV_NAME_SKILL_MEMORY_MELODY, INV_NAME_SKILL_BELLBEAST_MELODY)
+    one = items(save(blackThreadWorld=True, UnlockedFastTravelTeleport=True)); expect("Beastling Call learnt", one, "Beastling Call", "taken"); check("and not the Elegy", one["Elegy of the Deep"]["c"] != "taken", one["Elegy of the Deep"]["v"])
+    expect("Elegy learnt", items(save(blackThreadWorld=True, hasNeedolinMemoryPowerup=True)), "Elegy of the Deep", "taken")
 
 
 def coverage():
@@ -332,7 +362,7 @@ def real():
     HERE.log.append((True, f"{len(files)} real saves"))
 
 
-GROUPS = {g.__name__: g for g in (shops, flags, one_way_wall, church, library, flea_caravan, souls, wish_parts, wish_states, cursed, sentinel, wish_list, sea, routes, fallen_tower, coverage, real)}
+GROUPS = {g.__name__: g for g in (shops, flags, one_way_wall, church, library, flea_caravan, souls, wish_parts, wish_states, cursed, sentinel, wish_list, sea, routes, fallen_tower, abyss, last_bench, coverage, real)}
 
 
 def run(group):
