@@ -306,6 +306,7 @@ def items():
             if (a := ways(C.CHECKS[n][0][1], st[1] if st else ())) and len(a["any"]) > 1: it["asks"] = a
             if w and w.get("order") and it["c"] in ("reach", "tricky", "noroute") and (before := next((q["n"] for q in w["parts"][:w["parts"].index(p)] if not C.taken(q["n"])), None)): it |= {"v": f"AFTER {before}", "c": "after"}
             if p and it["c"] in ("reach", "tricky") and (a := p.get("after")) and not C.taken(a): it |= {"v": f"AFTER {a}", "c": "after"}
+            if p and p.get("free") and it["c"] in ("reach", "tricky") and "wait" in w and C.cond(w["wait"][0]): it |= {"v": f"AFTER {w['wait'][1]}", "c": "after"}
             if (wi := C.wish(n)) and node: it |= {"c": it["c"] if it["c"] == "accept" else "wish", "wish": wi}      # ponytail: a blocked wish stays blocked
         out.append(it)
     return out

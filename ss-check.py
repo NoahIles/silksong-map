@@ -190,6 +190,9 @@ def tally(w):
 
 for w in WISHES:
     for p in w["first"]: HAVE[p["n"]] = cond(p["had"])
+    if "enough" in w and cond(w["enough"]):                  # enough of the steps are done: the others lead nowhere now
+        spare = {p["n"] for p in w["first"] if not HAVE[p["n"]]}; w["first"] = [p for p in w["first"] if p["n"] not in spare]
+        G["checks"] = [c for c in G["checks"] if c[0] not in spare]
     for p in w["parts"]:                                     # handed in with the wish, so a finished wish means they were had
         if "check" not in p or p.get("had"): HAVE[p["n"]] = HAVE.get(p["n"], False) or w["ids"][-1] in QUESTS or bool(p.get("had") and cond(p["had"]))
         elif p["n"] in HAVE: HAVE[p["n"]] |= w["ids"][-1] in QUESTS and w.get("need") is None
