@@ -321,17 +321,44 @@ def wishes():
             for w in C.WISHES if w["state"] != "gone"]
 
 
+# What the game's own percentage counts (PlayerData.CountGameCompletion, 1.1.33404): (name, icon, its part of the 100, kind, pickups a point takes).
+SCORE = [("Tools", "Red Tools", 51, "Tool", 1), ("Spool", "Spool Fragments", 9, "Spool Fragment", 2), ("Crafting Kits and Tool Pouches", "Tool Pouch", 8, "Kit or pouch", 1), ("Abilities", "Abilities", 7, "Ability", 1),
+         ("Silk Skills", "Skills", 6, "Silk Skill", 1), ("Crests", "Crests", 6, "Crest", 1), ("Masks", "Mask Shards", 5, "Mask Shard", 4), ("Needle", "Needle Upgrades", 4, "Needle", 1), ("Silk Hearts", "Silk Hearts", 3, "Silk Heart", 1), ("Everbloom", "Everbloom", 1, "Everbloom", 1)]
+SEA_TOOLS = {"Deep Pearl": "Deep Pearl", "Saltpillo": "Dustpilo", "Linecaster": "Linecaster", "Salt Satchel": "Salt Satchel", "Trextant": "Treasure Tracker"}      # the 7 points past 100: not in the logic
+SEA_CRESTS = {"Seafarer Crest": "Seafarer", "Evolved Seafarer Crest": "Seafarer_v2"}
+
+
+def scored(kind):
+    """The point each pickup of a kind goes to, {location: point}: a tool sold in two places is one point. What the game doesn't count is left out."""
+    ns = [n for n in C.CHECKS if (k := kind_of(n)) and k[0] == kind and n in GEO["loc"]]
+    if kind == "Tool": return {n: t for n in ns if (t := re.sub("WebShot.*", "WebShot", C.TOOL[n])) not in ("Extractor", "Silk Snare")}
+    if kind == "Ability": return {n: n for n in ns if n in ("Needolin", "Swift Step", "Cling Grip", "Clawline", "Silk Soar", "Needle Strike", "Sylphsong")}
+    return {n: n for n in ns if n != "Crest: Hunter"}
+
+
+def completion(its):
+    """The percentage by what makes it up, and what is left of each: the rows of the page's Completion tab. tests/run.py adds them up against the game's own figure."""
+    had = {"Spool Fragment": P["silkMax"] - 9, "Mask Shard": P["maxHealth"] - 5, "Silk Heart": P["silkRegenMax"], "Kit or pouch": P.get("ToolPouchUpgrades", 0) + P.get("ToolKitUpgrades", 0)}      # the save counts these
+    parts = {"Spool Fragment": P["silkSpoolParts"], "Mask Shard": P["heartPieces"]}
+    by, easy, rows = {i["n"]: i for i in its}, ("reach", "tricky", "wish", "accept", "after", "noroute", "blocked"), []
+    for name, icon, of, kind, per in SCORE:
+        at, left = scored(kind), {}
+        for n, p in at.items():                              # one pickup for each point, the easiest to get
+            if n in by and by[n]["c"] != "taken" and (p not in left or easy.index(by[n]["c"]) < easy.index(by[left[p]]["c"])): left[p] = n
+        n = had[kind] if kind in had else len({p for x, p in at.items() if C.taken(x)})
+        rows.append({"name": name, "icon": icon, "n": n, "of": of, "left": list(left.values()) if n < of else []} | ({"part": parts[kind], "per": per} if per > 1 else {}))
+    sea = [(n, t in C.TOOLS) for n, t in SEA_TOOLS.items()] + [(n, c in C.CRESTS) for n, c in SEA_CRESTS.items()]
+    every = lambda kind: [C.taken(n) for n in C.CHECKS if (k := kind_of(n)) and k[0] == kind]
+    more = [("Wishes finished", "Wish", sum(w["state"] == "done" for w in C.WISHES), sum(w["state"] != "gone" for w in C.WISHES)), ("Lost Fleas", "Fleas", C.FLEAS, 30),
+            *((name, icon, sum(map(bool, t)), len(t)) for name, icon, t in (("Memory Lockets", "Memory Lockets", every("Memory Locket")), ("Relics", "Relic", every("Relic"))))]
+    return {"rows": rows, "sea": {"name": "Sea of Sorrow", "icon": "Maps", "n": sum(h for _, h in sea), "of": len(sea), "names": [n for n, h in sea if not h]}, "more": [dict(zip(("name", "icon", "n", "of"), m)) for m in more]}
+
+
 def selftest():
-    """The pinned things must add up to 100%, by the game's own sum (PlayerData.CountGameCompletion, 1.1.33404). Sea of Sorrow's 7 extra points aren't in the logic."""
-    by = collections.defaultdict(set)
-    for n in C.CHECKS:
-        if (k := kind_of(n)) and n in GEO["loc"]: by[k[0]].add(n)
-    tools = {re.sub("WebShot.*", "WebShot", C.TOOL[n]) for n in by["Tool"]} - {"Extractor", "Silk Snare"}                  # these two aren't counted
-    pts = {"tools": (len(tools), 51), "silk skills": (len(by["Silk Skill"]), 6), "crests": (len(by["Crest"]) - 1, 6), "needle": (len(by["Needle"]), 4), "kits and pouches": (len(by["Kit or pouch"]), 8),
-           "silk hearts": (len(by["Silk Heart"]), 3), "masks": (len(by["Mask Shard"]) / 4, 5), "spools": (len(by["Spool Fragment"]) / 2, 9), "everbloom": (len(by["Everbloom"]), 1),
-           "abilities": (len(by["Ability"] & {"Needolin", "Swift Step", "Cling Grip", "Clawline", "Silk Soar", "Needle Strike", "Sylphsong"}), 7)}
-    for k, (n, want) in pts.items(): print("ok  " if n == want else "FAIL", k, f"{n:g}/{want}")
-    print(f"{sum(n for n, _ in pts.values()):g}% of 100% has a pin"); sys.exit(any(n != w for n, w in pts.values()))
+    """The pinned things must add up to 100%, by the game's own sum. Sea of Sorrow's 7 extra points aren't in the logic."""
+    pts = [(name, len(set(scored(kind).values())) / per, of) for name, _, of, kind, per in SCORE]
+    for k, n, want in pts: print("ok  " if n == want else "FAIL", k, f"{n:g}/{want}")
+    print(f"{sum(n for _, n, _ in pts):g}% of 100% has a pin"); sys.exit(any(n != w for _, n, w in pts) or sum(w for _, _, w in pts) != 100)
 
 
 # Where the Flea Caravan is by the save's CaravanTroupeLocation, from the conditions on the map's own caravan pins (pharloom-calculator js/map.js).
@@ -357,11 +384,11 @@ def data():
     mid = lambda v: sorted(v)[len(v) // 2]
     used = {s["scene"].lower() for i in its for l in i.get("route", {}).get("legs", []) for s in l["steps"] if s.get("scene")}
     bench = GEO["benches"].get(P["respawnScene"].lower())
-    return {"save": {"act": C.ACT, "pct": round(first("completionPercentage", 0)), "masks": P["maxHealth"], "shards": P["heartPieces"], "silk": P["silkMax"], "spool": P["silkSpoolParts"],
-                     "hearts": P["silkRegenMax"], "needle": P["nailUpgrades"], "rosaries": first("geo", 0), "missing": C.MISSING, "bench": {"scene": P["respawnScene"], "at": bench, "name": next((G["rooms"][r] for r, s in GEO["rooms"].items() if s == P["respawnScene"]), P["respawnScene"])}},
+    return {"save": {"act": C.ACT, "pct": round(first("completionPercentage", 0)), "played": round(first("playTime", 0) / 3600),
+                     "rosaries": first("geo", 0), "missing": C.MISSING, "bench": {"scene": P["respawnScene"], "at": bench, "name": next((G["rooms"][r] for r, s in GEO["rooms"].items() if s == P["respawnScene"]), P["respawnScene"])}},
             "game": {"act": C.ACT, "mapped": P.get("scenesMapped") or [], "mappedRead": True, "visited": P["scenesVisited"], "quill": bool(P.get("hasQuill")), "mapAll": bool(P.get("mapAllRooms")), "maps": maps,
                      "pd": {k: v for k, v in P.items() if k in VARS and k not in ("CurrentCrestID", "MazeEntranceScene")}},
-            "caravan": caravan(), "wishes": wishes(), "kinds": [k[:3] for k in KINDS], "items": its, "labels": {a: [mid([p[0] for p in v]), mid([p[1] for p in v])] for a, v in labels.items() if len(v) > 2},
+            "caravan": caravan(), "done": completion(its), "wishes": wishes(), "kinds": [k[:3] for k in KINDS], "items": its, "labels": {a: [mid([p[0] for p in v]), mid([p[1] for p in v])] for a, v in labels.items() if len(v) > 2},
             "pins": [p for p in GEO["pins"] if p[0] in ("bench", "bellway", "ventrica")], "boxes": {k: v for k, v in GEO["boxes"].items() if k.lower() in used},
             "masks": {k: v for k, v in GEO["masks"].items() if k in used}}
 
@@ -376,8 +403,8 @@ if __name__ == "__main__":
     D["ask"] = {"cwd": os.environ.get("SSMAP_CLAUDE_CWD"), "url": os.environ.get("SSMAP_URL")}
     if sys.argv[1:] == ["--json"]: sys.stdout.write(json.dumps(D)); sys.exit()      # not json.dump: that is several times slower
     art = f"{DATA}/art"
-    D["icons"] = {k[1]: "data:image/png;base64," + b64(f"{art}/pins/{k[1]}.png") for k in KINDS} | {k: "data:image/png;base64," + b64(f"{art}/pins/{f}.png") for k, f in
-                  (("bench", "Benches"), ("bellway", "Bellways"), ("ventrica", "Ventrica"), ("Hermit's Soul", "Bellhermit Soul"), ("Architect's Melody", "Architect Melody"), ("Vaultkeeper's Melody", "Vaultkeeper Melody"), ("rosaries", "Rosaries"), ("craftmetal", "Craftmetal"), ("oil", "Pale Oil"), ("trader", "Merchants"))}
+    D["icons"] = {k[1]: "data:image/png;base64," + b64(f"{art}/pins/{k[1]}.png") for k in KINDS + SCORE} | {k: "data:image/png;base64," + b64(f"{art}/pins/{f}.png") for k, f in
+                  (("bench", "Benches"), ("bellway", "Bellways"), ("ventrica", "Ventrica"), ("Hermit's Soul", "Bellhermit Soul"), ("Architect's Melody", "Architect Melody"), ("Vaultkeeper's Melody", "Vaultkeeper Melody"), ("rosaries", "Rosaries"), ("craftmetal", "Craftmetal"), ("oil", "Pale Oil"), ("trader", "Merchants"), ("Maps", "Maps"))}
     D["icons"]["caravan"] = "data:image/webp;base64," + b64(f"{art}/fleamaster.webp")
     names, stack = set(), [D["items"]]                       # the game's icon of each move in a table of ways, if ss-traders.py has cut them; else the page has just the name
     while stack:

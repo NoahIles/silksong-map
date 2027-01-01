@@ -428,10 +428,37 @@
   }
   const wishHit = (w) => ['quest wish', w.name, w.asks, w.giver, w.hand, w.reward, ...w.parts.map((p) => p.n)].join(' ').toLowerCase().includes(query);
   function setTab(t) { if (t !== tab) { tab = t; $('#rows').scrollTop = 0; keep('tab', t); } }
+  function itemRow(i) {
+    const r = el('button', `row${i === picked ? ' on' : ''}`), t = el('span', '', i.n); r.dataset.n = i.n; r.innerHTML = `<img alt="" src="${iconOf(i)}">`;
+    t.append(el('small', '', [i.for ? `For ${i.for.join(', ')}` : '', i.area, i.c === 'after' || i.c === 'blocked' ? said(i) : steps(i), i.sure ? '' : 'maybe taken'].filter(Boolean).join(', ')));
+    r.append(t); if (i.shop && i.c !== 'taken') r.append(price(i.shop)); r.onclick = () => pick(i === picked ? null : i); return r;
+  }
+  const unfolded = new Set();   // the parts of the percentage the player has opened
+  function completion(box) {   // the percentage, what makes it up, and under each part what is left of it
+    const s = D.save, { rows: parts, sea, more } = D.done, top = el('div', 'hero'), ring = el('b', 'ring', `${s.pct}%`), words = el('div'), full = 100 + sea.of, points = (n) => `${n} point${n === 1 ? '' : 's'}`;
+    ring.style.setProperty('--p', `${Math.min(100, s.pct)}%`);
+    words.append(el('b', '', s.pct >= full ? 'Everything done' : s.pct >= 100 ? `${points(full - s.pct)} to the full ${full}%` : `${points(100 - s.pct)} to 100%`), el('small', '', `Act ${s.act}, ${s.played} hour${s.played === 1 ? '' : 's'} played`), el('small', '', `Last bench: ${bench.name}`));
+    top.append(ring, words); box.append(top);
+    const line = (p, note, inner) => {   // one part: a bar with a segment for each point, and a fold if there is something to list
+      const head = el(inner ? 'summary' : 'div', `score${p.n >= p.of ? ' full' : ''}`), img = el('img'), t = el('span'), b = el('i', p.of > 10 ? '' : 'cut'), name = el('span', '', p.name); img.src = D.icons[p.icon]; img.alt = '';
+      b.style.setProperty('--p', `${100 * (p.n + (p.part || 0) / (p.per || 1)) / p.of}%`); b.style.setProperty('--n', p.of);
+      name.append(el('b', '', `${p.n} of ${p.of}`)); t.append(name, b); if (note) t.append(el('small', '', note)); head.append(img, t);
+      if (!inner) return box.append(head);
+      const d = el('details'); d.open = unfolded.has(p.name); d.ontoggle = () => { d.open ? unfolded.add(p.name) : unfolded.delete(p.name); }; d.append(head, ...inner); box.append(d);
+    };
+    box.append(el('h3', '', 'What the 100% counts'));
+    for (const p of parts) {
+      const left = p.left.map((n) => D.items.find((i) => i.n === n)).sort((a, b) => Object.keys(VERDICT).indexOf(a.c) - Object.keys(VERDICT).indexOf(b.c) || far(a) - far(b)), now = left.filter((i) => i.c === 'reach' || i.c === 'tricky').length;
+      line(p, [p.part ? `${p.part} of ${p.per} toward the next` : '', left.length ? `${left.length} to find, ${now || 'none'} reachable now` : ''].filter(Boolean).join('. '), left.length && left.map(itemRow));
+    }
+    box.append(el('h3', '', `Past 100%, up to ${full}%`)); line(sea, sea.names.length ? `Left: ${sea.names.join(', ')}` : '');
+    box.append(el('h3', '', 'Not part of the percentage')); for (const p of more) line(p);
+  }
+  const TABS = { items: 'Items', wishes: 'Wishes', done: 'Completion' };
   function rows() {
     const box = $('#rows'), list = listed().filter((i) => i !== picked || on.v.has(i.c)), log = D.wishes.filter(wishHit), at = box.scrollTop; box.replaceChildren();
-    for (const b of $('#tabs').children) { b.setAttribute('aria-pressed', b.dataset.tab === tab); b.textContent = (b.dataset.tab === 'items' ? 'Items' : 'Wishes') + (query ? ` (${(b.dataset.tab === 'items' ? list : log).length})` : ''); }
-    $('#mine').hidden = tab === 'wishes' || !!query; $('#mine').replaceChildren(...D.wishes.filter((w) => w.state === 'open').sort((a, b) => b.num.size - a.num.size).map((w) => {   // the accepted ones, a click away from the items too
+    for (const b of $('#tabs').children) { b.setAttribute('aria-pressed', b.dataset.tab === tab); const n = { items: list, wishes: log }[b.dataset.tab]; b.textContent = TABS[b.dataset.tab] + (query && n ? ` (${n.length})` : ''); }
+    $('#mine').hidden = tab !== 'items' || !!query; $('#mine').replaceChildren(...D.wishes.filter((w) => w.state === 'open').sort((a, b) => b.num.size - a.num.size).map((w) => {   // the accepted ones, a click away from the items too
       const b = chip(`wish:${w.name}`, '<i class="g"></i>', w === wish, () => show(w === wish && !picked ? null : w, null)); b.classList.add('w-open'); b.dataset.n = w.name; b.append(w.name); if (w.of) b.append(' ', el('b', '', `${w.n}/${w.of}`)); return b;
     }));
     const group = (l, title, state) => { if (l.length) { const h = el('h3', `w-${state}`); h.append(el('i', 'g'), `${title} (${l.length})`); box.append(h, ...l.map((w) => { const r = wishRow(w); r.dataset.n = w.name; return r; })); } };
@@ -440,15 +467,12 @@
       group(of('open').sort((a, b) => b.num.size - a.num.size), 'Accepted', 'open'); group(of('offered'), 'You can accept now', 'offered');
       group(of('later').sort((a, b) => !!b.num.size - !!a.num.size), 'Waiting for something', 'later');
       if (done.length) { const d = el('details'), s = el('summary', 'w-done'); s.append(el('i', 'g'), `Finished (${done.length})`); d.open = !!query || doneOpen || (wish && wish.state === 'done'); d.ontoggle = () => { if (!query) doneOpen = d.open; }; d.append(s, ...done.map((w) => { const r = wishRow(w); r.dataset.n = w.name; return r; })); box.append(d); }
-    } else if (query) group(log.filter((w) => w.name.toLowerCase().includes(query)), 'Wishes', 'open');
+    } else if (tab === 'done') completion(box);
+    else if (query) group(log.filter((w) => w.name.toLowerCase().includes(query)), 'Wishes', 'open');
     for (const c of tab === 'items' ? Object.keys(VERDICT) : []) {
       const part = list.filter((i) => i.c === c).sort((a, b) => far(a) - far(b)); if (!part.length) continue;
       const h = el('h3', `c-${c}`); h.append(el('i', 'g'), `${VERDICT[c][0]} (${part.length})`); box.append(h);
-      for (const i of part) {
-        const r = el('button', `row${i === picked ? ' on' : ''}`), t = el('span', '', i.n); r.dataset.n = i.n; r.innerHTML = `<img alt="" src="${iconOf(i)}">`;
-        t.append(el('small', '', [i.for ? `For ${i.for.join(', ')}` : '', i.area, c === 'after' || c === 'blocked' ? said(i) : steps(i), i.sure ? '' : 'maybe taken'].filter(Boolean).join(', ')));
-        r.append(t); if (i.shop && c !== 'taken') r.append(price(i.shop)); r.onclick = () => pick(i === picked ? null : i); box.append(r);
-      }
+      box.append(...part.map(itemRow));
     }
     if (!box.children.length) box.append(el('p', 'none', tab === 'wishes' ? 'No wish matches. Try another word, or look under Items.' : 'Nothing matches. Try another word or turn a filter on.'));
     box.scrollTop = at; const cur = box.querySelector('.on'); if (cur) cur.scrollIntoView({ block: 'nearest' });
@@ -461,7 +485,7 @@
   $('#layers').append(chip('spots', 'Benches and stations', false, (p) => p ? spots.addTo(map) : spots.remove()), chip('areas', 'Area names', true, (p) => { map.getPane('area').style.display = p ? '' : 'none'; }),
     chip('unmapped', 'Rooms not mapped yet', true, (p) => { showAll = p; base.redraw(); }));
   if (caravan) $('#layers').prepend(chip('caravan', `<img alt="" src="${D.icons.caravan}">Flea Caravan`, true, (p) => { p ? caravan.addTo(map) : caravan.remove(); placeNames(); }));
-  $('#q').oninput = (e) => { query = e.target.value.trim().toLowerCase(); drawPins(); rows(); };
+  $('#q').oninput = (e) => { query = e.target.value.trim().toLowerCase(); if (query && tab === 'done') setTab('items'); drawPins(); rows(); };
   $('#q').onfocus = () => setSheet(2);   // room for the results above the keyboard
   for (const b of $('#tabs').children) b.onclick = () => { setTab(b.dataset.tab); rows(); };
   $('#fold').onclick = () => $('#list').classList.toggle('folded');
@@ -475,8 +499,6 @@
     }
     box.prepend(head);
   }
-  const s = D.save;
-  $('#save').textContent = `Act ${s.act}, ${s.pct}%, ${s.masks} masks + ${s.shards}/4, spool ${s.silk} + ${s.spool}/2, ${s.hearts}/3 Silk Hearts. Last bench: ${bench.name}.`;
   const key = (stroke, dash, w, t) => `<span><svg><line x1="2" y1="6" x2="32" y2="6" stroke="${stroke}" stroke-width="${w}" stroke-dasharray="${dash}" stroke-linecap="round"/></svg>${t}</span>`;
   $('#legend').innerHTML = '<span><b class="step" style="--l:var(--route);min-width:20px;padding:0;height:20px;font-size:11px;line-height:16px">1</b>Exit or item, placed from the game\'s files</span><span><b class="step guess" style="min-width:20px;padding:0;height:20px;font-size:11px;line-height:16px">1</b>Place not exact</span>'
     + key('#ff5c5c', '8 8', 4, 'Way through a room: follows its shape on the map, not the jumps') + key('#5fe0e6', '2 9', 3, 'Ride') + key('#d8d8d8', '2 9', 2.5, 'Guess');
@@ -490,7 +512,7 @@
   fit(L.latLngBounds([pt(280, 200), pt(2420, 1950)]), 1);
   for (const b of filters) if (kept[b.dataset.key] !== undefined && String(kept[b.dataset.key]) !== b.getAttribute('aria-pressed')) b.click();
   for (const b of filters) b.addEventListener('click', () => keep(b.dataset.key, b.getAttribute('aria-pressed') === 'true'));
-  if (kept.tab === 'wishes') tab = 'wishes';
+  if (Object.hasOwn(TABS, kept.tab)) tab = kept.tab;
   drawPins(); rows(); count();
   const [want, part] = decodeURIComponent(location.hash.slice(1)).toLowerCase().split('|'), named = (l, k, n) => n && l.find((o) => o[k].toLowerCase() === n);
   const asked = !want ? null : named(D.wishes, 'name', want.replace(/^wish:/, '')), item = !want || want.startsWith('wish:') ? null : named(D.items, 'n', want) || (!asked && D.items.find((i) => i.c !== 'taken' && (i.n + ' ' + i.scene).toLowerCase().includes(want)));

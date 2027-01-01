@@ -356,6 +356,17 @@ def last_bench():
     expect("Elegy learnt", items(save(blackThreadWorld=True, hasNeedolinMemoryPowerup=True)), "Elegy of the Deep", "taken")
 
 
+def completion():
+    """What the Completion tab says is had and left, by the game's own sum."""
+    got = lambda **kw: {r["name"]: r for r in page_data(save(**kw))["done"]["rows"]}
+    a = got(tools=("Compass", "WebShot Forge", "Extractor", "Silk Snare", "Mosscreep Tool 2"), heartPieces=3, silkSpoolParts=1, ToolKitUpgrades=2)
+    check("parts of the 100%", sum(r["of"] for r in a.values()) == 100, a)
+    check("tools: a repaired Silkshot and an upgrade count once, the phial and the snare don't", a["Tools"]["n"] == 3 and len(a["Tools"]["left"]) == 48, a["Tools"])
+    check("masks and spool", [(a[k]["n"], a[k]["part"]) for k in ("Masks", "Spool")] == [(1, 3), (3, 1)], a)
+    check("a complete part lists nothing", got(silkRegenMax=3)["Silk Hearts"]["left"] == [], "it does"); check("kits", a["Crafting Kits and Tool Pouches"]["n"] == 2, a)
+    check("abilities the game doesn't count are left out", not {"Faydown Cloak", "Drifter's Cloak"} & set(got(hasDoubleJump=False, hasBrolly=False)["Abilities"]["left"]), "listed")
+
+
 def coverage():
     """The two selftests on one made-up save. The map's asks nothing of the save, so once is enough."""
     text = json.dumps(save())
@@ -369,13 +380,14 @@ def real():
     tests = [POOL.submit(tool, f"{ROOT}/ss-check.py", "--selftest", text=t) for t in texts]; maps = [POOL.submit(draw, t) for t in texts]
     for f, t, m in zip(map(os.path.basename, files), tests, maps):
         r = t.result(); check(f"{f}: all it holds is reachable", not r.returncode, (r.stdout + r.stderr)[-600:])
-        try: odd = odd_routes(m.result())
+        try: d = m.result(); odd = odd_routes(d)
         except Exception as e: check(f"{f}: draws", False, e); continue
         check(f"{f}: every route sound", not odd, odd[:5])
+        game, ours = d["save"]["pct"], sum(r["n"] for r in [*d["done"]["rows"], d["done"]["sea"]]); check(f"{f}: completion adds up to the game's {game}%", ours == game, ours)
     HERE.log.append((True, f"{len(files)} real saves"))
 
 
-GROUPS = {g.__name__: g for g in (shops, flags, one_way_wall, wrong_side, church, library, flea_caravan, souls, wish_parts, wish_states, cursed, sentinel, wish_list, sea, routes, fallen_tower, abyss, last_bench, coverage, real)}
+GROUPS = {g.__name__: g for g in (shops, flags, one_way_wall, wrong_side, church, library, flea_caravan, souls, wish_parts, wish_states, cursed, sentinel, wish_list, sea, routes, fallen_tower, abyss, last_bench, completion, coverage, real)}
 
 
 def run(group):

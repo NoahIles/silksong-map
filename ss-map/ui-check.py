@@ -81,6 +81,20 @@ def wish_log(pg, b):
     pg.reload(); pg.wait_for_timeout(500); ok("the tab outlasts a reload", pg.get_attribute("#tabs [data-tab=wishes]", "aria-pressed") == "true");
 
 
+def completion(pg, b):
+    ok("completion: out of the list's head", "%" not in pg.inner_text("#list header")); pg.click("#tabs [data-tab=done]"); text = pg.inner_text("#rows"); d = pg.evaluate("SSMAP.D.done")
+    ok("completion: percentage, act and bench", all(x in text for x in (f"{pg.evaluate('SSMAP.D.save.pct')}%", "Act 2", "Last bench: ")) and not any(x in text for x in ("undefined", "null", "NaN")), text[:120])
+    ok("completion: every part with its tally", all(f"{r['n']} of {r['of']}" in text and r["name"] in text for r in [*d["rows"], d["sea"], *d["more"]])); ok("completion: pictures load", pg.evaluate("[...document.querySelectorAll('.score img')].every((i) => i.naturalWidth)"))
+    pg.click("summary.score:has-text('Masks')"); r = pg.locator("#rows details[open] .row"); n = r.count(); ok("completion: a part unfolds to what is left", n == len(next(x for x in d["rows"] if x["name"] == "Masks")["left"]) > 0, n)
+    name = r.first.get_attribute("data-n"); r.first.click(); ok("completion: one of them opens its page", pg.inner_text("#detail h2") == name, name); pg.screenshot(path=f"{out}/ui-completion.png")
+    pg.keyboard.press("Escape"); ok("completion: closing keeps the fold and the keyboard's place", r.count() == n and pg.evaluate("document.activeElement.dataset.n") == name)
+    for vw, vh in ((951, 587), (1061, 447), (390, 844)):
+        pg.set_viewport_size({"width": vw, "height": vh}); pg.wait_for_timeout(300); pg.evaluate("document.querySelector('#rows').scrollTop = 0"); pg.screenshot(path=f"{out}/ui-completion-{vw}.png")
+        ok(f"completion {vw}: nothing sticks out", not pg.evaluate("[...document.querySelectorAll('html, .panel, #rows, #tabs')].some((e) => e.scrollWidth > e.clientWidth + 1)"))
+    pg.reload(); pg.wait_for_timeout(1000); ok("completion: the tab outlasts a reload", pg.get_attribute("#tabs [data-tab=done]", "aria-pressed") == "true")
+    pg.fill("#q", "mask"); ok("completion: a search shows the items", pg.get_attribute("#tabs [data-tab=items]", "aria-pressed") == "true" and pg.locator("#rows .row").count() > 0)
+
+
 def places(pg, b):
     pg.click("#more summary")
     ok("caravan pin", pg.locator(".caravan").is_visible())
@@ -148,7 +162,7 @@ def phone(pg, b):
     ph.tap("#q"); ok("phone: searching gets the tall sheet", high() == up); ok("phone: nothing sticks out", not ph.evaluate("[...document.querySelectorAll('html, .panel, #rows')].some((e) => e.scrollWidth > e.clientWidth + 1)"))
 
 
-PARTS = {f.__name__: f for f in (filters, wishes, wish_log, places, feedback, reload, phone)}
+PARTS = {f.__name__: f for f in (filters, wishes, wish_log, completion, places, feedback, reload, phone)}
 if not sys.argv[4:]:
     runs = [subprocess.Popen([sys.executable, *sys.argv, n], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) for n in PARTS]
     with ThreadPoolExecutor(len(runs)) as pool:
