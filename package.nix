@@ -22,6 +22,8 @@
     fileset = lib.fileset.unions [./ss-save.sh ./logic/ss_graph.json.gz ./logic/wishes.json ./ss-check.py ./ss-map.sh ./ss-map];
   };
 
+  # Deleted upstream: builds only where the copy is already in the Nix store. CI adds it from the private
+  # NoahIles/silksong-map-art; its README has the command.
   pharloom = fetchFromGitHub {
     owner = "betorzdev";
     repo = "pharloom-calculator";

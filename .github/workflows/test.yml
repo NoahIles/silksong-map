@@ -9,6 +9,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      # the map art's upstream is gone: a private copy, which package.nix's hash still checks (a fork's pull request gets no key and fails here)
+      - uses: actions/checkout@v4
+        with:
+          repository: NoahIles/silksong-map-art
+          ssh-key: ${{ secrets.ART_DEPLOY_KEY }}
+          path: art
+          persist-credentials: false
       - uses: cachix/install-nix-action@v31
+      - run: nix-store --add-fixed --recursive sha256 art/source
       # nothing is uploaded: the built data and the page hold the game's art
       - run: nix flake check -L
