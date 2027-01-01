@@ -201,6 +201,8 @@ TIER = {"none": 0, "intended": 0, "easy": 1, "medium": 2, "hard": 3, "cbt": 4}
 CRESTKIND = re.compile(r"(?:(hunter|reaper|wanderer|beast|witch|architect|shaman)-crest-|fast-needle-strike$|reserve-bind-stall$)")
 OWNED = {"event:mapper/owned/crown-fragment": HAVE["Crown Fragment"], "event:mapper/owned/bellhome-key": g("BelltownHouseUnlocked"),
          "event:mapper/owned/broodmothers-eye": "Broodmother Remains" in BAG,
+         # "Have crest cursed", which opens Yarnaby's door. The logic asks for the Twisted Bud here, but the rite uses it up.
+         "event:mapper/0579d689-67d7-443a-a85b-916aa61ccabe": "Wood Witch Curse" in QUESTS,
          "event:mapper/visit-shellwood": g("visitedShellwood"), "event:mapper/visit-greymoor": g("visitedGreymoor"),
          "event:mapper/visit-blasted-steps": any(s.startswith("Coral_19") for s in P["scenesVisited"]), "event:mapper/visit-sinners-road": g("visitedDustpens"),
          **{e: True for move in MOVES[:TROUPE] for e in move}}

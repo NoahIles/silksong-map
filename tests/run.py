@@ -220,6 +220,17 @@ def wish_states():
     w = wishes(quests("Huntress Quest", bag={"Enemy Morsel Seared": 20, "Enemy Morsel Speared": 4}))["Broodfeast"]; check("organs count up to what is asked of each", (w["n"], w["of"]) == (19, 60), w)
 
 
+def cursed():
+    # The Twisted Bud is gone from the bag after the rite, and Yarnaby's door still has to open (Noah's report 2026-12-31)
+    expect("not cursed", items(save()), "Crest: Witch", "blocked")
+    sick = dict(over=("Shell Flowers", "Wood Witch Curse"), CurrentCrestID="Cursed")
+    offer = items(quests(**sick))
+    expect("cursed", offer, "Accept: Infestation Operation", "reach", "Belltown_Room_doctor")
+    expect("cursed", offer, "Crest: Witch", "accept", text="ACCEPT FIRST: Infestation Operation")
+    on = items(quests("Doctor Curse Cure", **sick)); expect("cure accepted", on, "Steel Spines", "reach", "dust_shack")
+    had = items(quests("Doctor Curse Cure", bag={"Extractor Machine Pins": 1}, **sick)); expect("spines had", had, "Hand in: Infestation Operation", "reach", "Belltown_Room_doctor")
+
+
 def sentinel():
     stays = items(save())
     # Its reward lies behind a gate that only opens for the wish (Hang_08, Noah's report 2026-12-30)
@@ -321,7 +332,7 @@ def real():
     HERE.log.append((True, f"{len(files)} real saves"))
 
 
-GROUPS = {g.__name__: g for g in (shops, flags, one_way_wall, church, library, flea_caravan, souls, wish_parts, wish_states, sentinel, wish_list, sea, routes, fallen_tower, coverage, real)}
+GROUPS = {g.__name__: g for g in (shops, flags, one_way_wall, church, library, flea_caravan, souls, wish_parts, wish_states, cursed, sentinel, wish_list, sea, routes, fallen_tower, coverage, real)}
 
 
 def run(group):
