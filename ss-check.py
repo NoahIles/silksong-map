@@ -451,35 +451,52 @@ SEEN = {s.lower() for s in P["scenesVisited"]}
 # ponytail: one room so far, add a row when a route is found to skip a switch.
 SWITCH = {"event:mapper/be0fea63-a83e-45b9-a3e0-0fb069abc886": ("Ladder down", done("Library_05", "attic_ladder")),
           "event:mapper/2bcd3044-2e86-4845-87d5-6b0f8a41becf": ("Big block up", INTS.get(("library_05", "Library Sliding Plat Tall"), 0) == 1)}
-TODO = {e for e, (_, on) in SWITCH.items() if not on}
-TODO_AT = {EVENT[e][2] for e in TODO}
+TODO, TODO_AT = set(), set()
+USED = {}                                                    # event -> the rooms where a way asks for it
+for a, b, r in G["edges"]:
+    for e in {e for cl in r["dnf"] or [] for e in cl if e in EVENT}: USED.setdefault(e, {EVENT[e][2].split("#")[0]}).update(n.split("#")[0] for n in (a, b))
+def still_shut():
+    """Fill TODO: the switches above, and every wall the logic breaks from one spot while the save has one unbroken in that room, or was never there.
+    The logic counts a wall as broken once its spot can be reached at all, so a path came up against it from the wrong side (Bonegrave, 2027-01-01)."""
+    # ponytail: the save's names for walls aren't the logic's, so one unbroken wall makes a path pass by all of its room's. At worst that is a way round.
+    whole = {scene for (scene, i), broken in BOOLS.items() if not broken and "wall" in i.lower()}
+    for e, (_, kind, node) in EVENT.items():
+        scene = SCENE.get(node.split("#")[0], "").lower()
+        if (e in SWITCH and not SWITCH[e][1]) or (kind == "blockade" and scene and (scene in whole or scene not in SEEN) and e in USED and not OWNED.get(e)): TODO.add(e); TODO_AT.add(node)
+still_shut()
 
 
 WALKS = {}                                                   # (state, world, start) -> a search to go on with: a map asks for hundreds of paths from the same bench
-def walk(node, st, w, start=None):
-    """[(node, clause used to get there or None)] from `start` nodes (default: the last bench; the game's start if the logic has no room for it)."""
+def walk(node, st, w, start=None, walls=True):
+    """[(node, clause used to get there or None)] from `start` nodes (default: the last bench; the game's start if the logic has no room for it).
+    With no way past the walls still shut, it takes them as broken: the way back out of a place breaks none, the way in did."""
     _, got, items = st
+    todo = TODO if walls else TODO & SWITCH.keys()
     def ok(a, b, cl, hit):
         for c in cl:
-            if c[0] <= got and c[1] <= items and c[0] & TODO <= hit and not shut(a, b, c[0]): return c
+            if c[0] <= got and c[1] <= items and c[0] & todo <= hit and not shut(a, b, c[0]): return c
     def at(n, hit):                                          # a place, and the switches of TODO hit by then, with those within reach there
-        while n in TODO_AT and (more := {i for i, cl in w.events.get(n, ()) if i in TODO and i not in hit and ok(n, n, cl, hit)}): hit = hit | more
+        hit = frozenset(e for e in hit if e in SWITCH or n.split("#")[0] in USED[e])  # ponytail: a wall is forgotten away from its room, or every set of broken walls is a search of its own
+        # a spot with no way on is only there to be hit from beside it: the logic's way to write a wall that breaks from either side
+        spots = [n] * (n in TODO_AT) + [b for b, cl in w.edges.get(n, ()) if b in TODO_AT and not w.edges.get(b) and ok(n, b, cl, hit)]
+        while more := {i for s in spots for i, cl in w.events.get(s, ()) if i in todo and i not in hit and ok(s, s, cl, hit)}: hit = hit | more
         return n, hit
     if start is None:
         here = {c[0].split("#")[0] for n, v in CHECKS.items() if G["locations"].get(n, {}).get("scene") == P["respawnScene"] for c in v}
         start = [n for n in st[0] if n.split("#")[0] in here]
-    key = id(st), id(w), tuple(start)
+    key = id(st), id(w), tuple(start), walls
     if key not in WALKS:
         came = {at(n, frozenset()): None for n in start}; first = {}
         for t in came: first.setdefault(t[0], t)
-        WALKS[key] = came, first, deque(came), st, w         # st and w: kept, so their ids stay theirs
-    came, first, q, *_ = WALKS[key]
+        WALKS[key] = came, first, deque(came), {n: [h] for n, h in came}, st, w         # st and w: kept, so their ids stay theirs
+    came, first, q, best, *_ = WALKS[key]
     while q and node not in first:
         s = q.popleft()
         for b, cl in w.edges.get(s[0], ()):
-            if (c := ok(s[0], b, cl, s[1])) and (t := at(b, s[1])) not in came:
-                came[t] = (s, c); q.append(t); first.setdefault(b, t)
+            if (c := ok(s[0], b, cl, s[1])) and (t := at(b, s[1])) not in came and not any(t[1] <= h for h in best.get(b, ())):
+                came[t] = (s, c); q.append(t); first.setdefault(b, t); best.setdefault(b, []).append(t[1])  # been here with as much done: nothing new
     end = first.get(node)
+    if not end and walls: return walk(node, st, w, start, False)
     if not end: came, end = {(n, None): v and ((v[0], None), v[1]) for n, v in st[0].items()}, (node, None)
     out, n = [], end
     while n:

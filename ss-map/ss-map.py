@@ -14,7 +14,7 @@ DATA = os.environ["SSMAP_DATA"]                              # art, room outline
 GEO = json.load(gzip.open(f"{DATA}/geo.json.gz"))
 C.start_at({r for r, s in GEO["rooms"].items() if s == C.P["respawnScene"]})
 G, P = C.G, C.P
-C.SCENE.update({r: s for r, s in GEO["rooms"].items() if s})
+C.SCENE.update({r: s for r, s in GEO["rooms"].items() if s}); C.still_shut()
 
 KINDS = [  # kind, icon (file in art/pins), shown at first, name pattern
  ("New wish", "Lore", 1, r"^Accept: "), ("Quest item", "Wish", 1, r"^Hand in: "),       # the parts of a wish are quest items while it is on: see items()

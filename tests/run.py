@@ -124,6 +124,16 @@ def one_way_wall():
     check("one-way wall broken: route goes up", step in broken, broken)
 
 
+def wrong_side():
+    # Bonegrave's wall below the Wormways only breaks from the Wormways side (Noah's report 2027-01-01): go round by The Big Fall until the save says it is broken
+    def way(broken):
+        s = save(respawnScene="Tut_03", blackThreadWorld=True, hasSuperJump=True, scenesVisited=["Tut_01", "Tut_03", "Bonetown", "Bonegrave", "Aspid_01", "Crawl_02", "Crawl_03b", "Crawl_04", "Crawl_07", "Crawl_09", "Crawl_10"])
+        s["sceneData"]["persistentBools"]["serializedList"] = [{"SceneName": "Bonegrave", "ID": "One Way Wall", "Value": broken}, {"SceneName": "Crawl_02", "ID": "aspid_sealed_gate_stone", "Value": True}]
+        i = items(s)["Boss: Plasmified Zango"]; return i["c"], [x["scene"] for l in i["route"]["legs"] for x in l["steps"]]
+    c, shut = way(False); check("Bonegrave wall whole: not through it", c == "reach" and "Bonegrave" not in shut and "Crawl_04" in shut, (c, shut))
+    c, broken = way(True); check("Bonegrave wall broken: through it", c == "reach" and "Bonegrave" in broken, (c, broken))
+
+
 def church():
     # The gate into Pilgrim's Rest Church opens with a switch inside: no way in there for a save that was never in the church
     flea = "Far Fields - Pilgrim's Rest Church - Flea"
@@ -310,7 +320,7 @@ def verdict_cli(s, n):
 
 def fallen_tower():
     # Act 3's rubble shuts the Terminus off from Lace's tower and the old Cradle (Noah's report 2026-12-31)
-    kit = dict(respawnScene="Bellway_City", defeatedLaceTower=True, defeatedCogworkDancers=True, UnlockedCityBellwayTube=True, hasSuperJump=True, HasMelodyConductor=True, HasMelodyLibrarian=True,
+    kit = dict(respawnScene="Bellway_City", scenesVisited=["Tut_01", "Bonetown", "Bellway_City", "Tube_Hub", "Song_Tower_01"], defeatedLaceTower=True, defeatedCogworkDancers=True, UnlockedCityBellwayTube=True, hasSuperJump=True, HasMelodyConductor=True, HasMelodyLibrarian=True,
                HasMelodyArchitect=True, UnlockedSongTube=True, UnlockedEnclaveTube=True, bag={"Cog Heart Pieces": 3})
     scenes = lambda s: [x["scene"] for l in items(s)["Wake the Second Sentinel"]["route"]["legs"] for x in l["steps"]]
     two, three = scenes(save(**kit)), scenes(save(**kit, blackThreadWorld=True))
@@ -362,7 +372,7 @@ def real():
     HERE.log.append((True, f"{len(files)} real saves"))
 
 
-GROUPS = {g.__name__: g for g in (shops, flags, one_way_wall, church, library, flea_caravan, souls, wish_parts, wish_states, cursed, sentinel, wish_list, sea, routes, fallen_tower, abyss, last_bench, coverage, real)}
+GROUPS = {g.__name__: g for g in (shops, flags, one_way_wall, wrong_side, church, library, flea_caravan, souls, wish_parts, wish_states, cursed, sentinel, wish_list, sea, routes, fallen_tower, abyss, last_bench, coverage, real)}
 
 
 def run(group):
