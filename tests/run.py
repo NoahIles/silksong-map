@@ -201,6 +201,8 @@ def verdicts():
     got, w = items(bay), wishes(bay)
     check("bay wishes: states", {n: w.get(n, {}).get("state") for n in ("Egg Gathering", "Mercy for the Scoured", "Retrieve Squib Jigs", "The Forgotten Sea", "Sea of Sorrow")} ==
           {"Egg Gathering": "open", "Mercy for the Scoured": "done", "Retrieve Squib Jigs": "offered", "The Forgotten Sea": "open", "Sea of Sorrow": "later"}, sorted(w))
+    # In the game's files, but on no board and given by nobody (1.1.33502, Noah's report 2026-12-31)
+    check("no wish the game never offers", "Rebuilding the Bay" not in wishes(quests(over=("Bay Donation 1",), bayIntroSequenceCompleted=True, defeatedBayTownAssault=True)), "it is listed")
     check("bay wishes: 1 of 6 eggs", w.get("Egg Gathering", {}).get("n") == 1 and got.get("Groll Egg #5", {}).get("c") == "taken", w.get("Egg Gathering"))
     check("Reeler's Rite: not called on offer before Scratch offers it", w.get("Reeler's Rite", {}).get("state") == "later", w.get("Reeler's Rite"))
     egg = got.get("Groll Egg #2", {}); check("bay: a pin and no route", egg.get("c") == "noroute" and egg["at"][2] == "exact" and "route" not in egg, egg)
