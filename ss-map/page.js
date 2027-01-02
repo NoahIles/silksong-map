@@ -114,10 +114,14 @@
     const [, n, area] = /^(?:the )?(.*?)(?:,? (?:in|at|on|when called to) (?:the )?(.*))?$/.exec(w.giver), name = n[0].toUpperCase() + n.slice(1);
     let p = people.find((q) => q.name === name || (q.by && name.includes(q.name)));
     if (!p) people.push(p = { name, at: w.giverAt, area, wares: [], wishes: [] });
-    p.name = name; p.wishes.push(w);   // a shopkeeper with wishes is one person
+    p.name = name; p.giver = w.giver; p.wishes.push(w);   // a shopkeeper with wishes is one person
   }
   for (const p of people) { const n = (s) => p.wishes.filter((w) => w.state === s).length; p.left = p.wares.filter((i) => i.c !== 'taken'); p.does = [[p.left.length, 'to buy'], [n('offered'), 'on offer'], [n('open'), 'accepted'], [n('later'), 'not on offer yet']].filter(([k]) => k); }
   const endOf = (i) => (/^(Accept|Hand in): /.exec(i.n) || [])[1];
+  const keeperOf = (i) => {   // who sells it, or gives or takes the wish: they get the pin, not each thing they have
+    if (i.shop) return people.find((p) => p.by === i.shop.by);
+    const w = endOf(i) && D.wishes.find((o) => i.n === `${endOf(i)}: ${o.name}`), by = w && (endOf(i) === 'Accept' ? w.giver : w.hand); return by && people.find((p) => p.giver === by);
+  };
   const bar = (w) => { if (!w.of) return ''; const e = el('span', 'count', `${w.n} of ${w.of}`), b = el('i'); b.style.setProperty('--p', `${100 * w.n / w.of}%`); e.append(b); return e; };
   function wishRow(w, from = null) {   // one line of the log; on an item's page it leads to the wish
     const b = el('button', `row wish w-${w.state}${w === wish ? ' on' : ''}`), t = el('span', '', w.name), next = [...w.num.keys()][0], a = (s) => s && t.append(el('small', '', s));
@@ -131,10 +135,10 @@
     t.append(el('small', '', [p.area, p.does.map(([n, s]) => `${n} ${s}`).join(', ') || (p.more ? 'the save can\'t say what is left' : 'nothing left')].filter(Boolean).join(': ')));
     b.append(img, t); b.onclick = () => show(null, null, true, p === who && !wish && !picked ? null : p); return b;
   }
-  const face = (p) => D.traders[p.by] || (p.by ? D.icons.trader : wishIcon(p.wishes.find((w) => w.state !== 'done') || p.wishes[0]).src);
+  const face = (p) => D.traders[p.by] || D.givers[p.giver] || (p.by ? D.icons.trader : wishIcon(p.wishes.find((w) => w.state !== 'done') || p.wishes[0]).src);
   function toPerson(box) { const b = el('button', 'back to', `\u2039 ${who.name}`); b.setAttribute('aria-label', `Back to ${who.name}`); b.onclick = () => show(null, null, true, who); box.append(b); }
   function personPage(box, p) {
-    const close = el('button', 'back close', 'Close'), top = el('div', 'keeper'), t = el('div'), art = el('img', D.traders[p.by] ? '' : 'none'), card = el('section', 'shop'); close.onclick = () => show(null, null);
+    const close = el('button', 'back close', 'Close'), top = el('div', 'keeper'), t = el('div'), art = el('img', D.traders[p.by] || D.givers[p.giver] ? '' : 'none'), card = el('section', 'shop'); close.onclick = () => show(null, null);
     art.src = face(p); art.alt = ''; t.append(el('small', '', p.by ? p.wishes.length ? 'Shop and wishes' : 'Shop' : 'Wishes')); if (p.area) t.append(el('b', '', p.area)); top.append(art, t); card.append(top);
     const ware = (i) => {
       const r = el('button', `ware${i.c === 'taken' ? ' got' : ''}`), img = el('img'), n = el('span', '', i.item); img.src = iconOf(i); img.alt = ''; if (i.c !== 'taken') n.append(el('small', '', said(i)));
@@ -183,30 +187,52 @@
   const frame = (w) => { const at = [...w.all.map((i) => i.at), ...marksOf(w).map((m) => m[1])].filter(Boolean); if (at.length) fit(L.latLngBounds(at.map((p) => pt(p[0], p[1]))), 1.5); };
   const hit = (i) => [i.n, i.for ? `${i.for.join(' ')} quest wish` : '', i.k, i.area, i.scene, i.req].join(' ').toLowerCase().includes(query);
   const listed = () => D.items.filter((i) => i === picked || (on.v.has(i.c) && (query ? hit(i) : on.k.has(i.k))));
-  const shown = () => wish ? wish.all : who && !picked ? who.left : listed();
+  const shown = () => wish ? wish.all : who && !picked ? D.items.filter((i) => i.c !== 'taken' && keeperOf(i) === who) : listed();
+  function stops() {   // what gets a pin: {at, i: an item} or {at, p: a person, has: their items}. A wish's own map keeps its parts apart
+    const all = [];
+    for (const i of shown()) if (i.at) {
+      const p = wish ? null : keeperOf(i), s = p && all.find((o) => o.p === p && o.at[0] === i.at[0] && o.at[1] === i.at[1]);
+      if (s) s.has.push(i); else all.push(p ? { at: i.at, p, has: [i] } : { at: i.at, i });
+    }
+    if (who && !wish && !picked && who.at && !all.length) all.push({ at: who.at, p: who, has: [] });
+    return all;
+  }
+  function personPin({ at, p, has }) {   // → its element and tooltip
+    const order = Object.keys(VERDICT), best = has.map((i) => i.c).sort((a, b) => order.indexOf(a) - order.indexOf(b))[0] || 'blocked', MOST = 8;
+    const d = el('div', `pin face c-${best}${at[2] === 'exact' ? '' : ' approx'}${p === who || has.includes(picked) ? ' on' : ''}`), img = el('img'), tip = el('div'); img.alt = ''; img.src = face(p);
+    d.append(img, el('i', 'g')); if (has.length > 1) d.append(el('b', 'many', has.length));
+    tip.append(el('b', '', p.name)); for (const i of has.slice(0, MOST)) { const r = el('div', '', i.shop ? i.item : i.n); if (i.shop && i.c !== 'taken') r.append(' ', price(i.shop)); tip.append(r); }
+    if (has.length > MOST) tip.append(el('span', '', `and ${has.length - MOST} more`));
+    d.who = p; d.open = () => show(null, null, true, p); return [d, tip];
+  }
   let size = 36;
   function drawPins() {
     pins.clearLayers(); tags = [];
     size = Math.round(Math.max(18, Math.min(small.matches ? 30 : 36, 36 + 9 * (map.getZoom() + .6)))); if (wish) size = Math.max(size, 30);   // smaller as the map gets smaller, but a wish has few
     const groups = [], gap = size + 2;
-    for (const i of shown()) {
-      if (!i.at) continue;
-      const g = groups.find((o) => Math.hypot(o[0].at[0] - i.at[0], o[0].at[1] - i.at[1]) < 5);
-      if (g) g.push(i); else groups.push([i]);
+    for (const s of stops()) {
+      const g = groups.find((o) => Math.hypot(o[0].at[0] - s.at[0], o[0].at[1] - s.at[1]) < 5);
+      if (g) g.push(s); else groups.push([s]);
     }
-    for (const g of groups) g.forEach((i, n) => {
+    for (const g of groups) g.forEach((s, n) => {
+      const i = s.i, off = (n - (g.length - 1) / 2) * gap;
+      if (s.p) {
+        const [d, tip] = personPin(s); d.style.setProperty('--s', size + 'px');
+        L.marker(pt(s.at[0], s.at[1]), { riseOnHover: true, zIndexOffset: d.classList.contains('on') ? 900 : 100, keyboard: false, icon: L.divIcon({ className: '', html: d, iconSize: [size, size], iconAnchor: [size / 2 - off, size / 2] }) })
+          .bindTooltip(tip, { direction: 'top', offset: [off, -18] }).on('click', d.open).addTo(pins); return;
+      }
       const d = el('div', `pin c-${i.c}${i.at[2] === 'exact' ? '' : ' approx'}${i === picked ? ' on' : ''}`);
-      d.style.setProperty('--s', size + 'px'); d.item = i;
+      d.style.setProperty('--s', size + 'px'); d.item = i; if (!i.bare) d.open = () => pick(i);
       if (D.icons[i.icon]) d.classList.add('log');
       d.innerHTML = `<img alt="" src="${iconOf(i)}"><i class="g"></i>`;
       if (wish && !picked) { const e = el('span', 'tag', (i.c === 'taken' ? '\u2713 ' : '') + (endOf(i) || i.n)), n = wish.num.get(i); if (n) d.append(el('b', 'num', n)); if (!/#\d+$/.test(i.n)) { d.append(e); tags.push({ e }); } }   // a numbered name says nothing the pin doesn't
       const tip = el('div'); tip.append(el('b', '', i.n), el('span', '', i.v)); if (i.for) tip.append(el('span', 'for', `For ${i.for.join(', ')}`)); if (i.shop) tip.append(price(i.shop));
       L.marker(pt(i.at[0], i.at[1]), { riseOnHover: true, zIndexOffset: i === picked ? 900 : i.c === 'blocked' ? -100 : 0, keyboard: false,
-        icon: L.divIcon({ className: '', html: d, iconSize: [size, size], iconAnchor: [size / 2 - (n - (g.length - 1) / 2) * gap, size / 2] }) })
-        .bindTooltip(tip, { direction: 'top', offset: [(n - (g.length - 1) / 2) * gap, -18] }).on('click', () => { if (!i.bare) pick(i); }).addTo(pins);
+        icon: L.divIcon({ className: '', html: d, iconSize: [size, size], iconAnchor: [size / 2 - off, size / 2] }) })
+        .bindTooltip(tip, { direction: 'top', offset: [off, -18] }).on('click', () => { if (d.open) d.open(); }).addTo(pins);
     });
     if (wish && !picked) for (const [text, at] of marksOf(wish)) L.marker(pt(at[0], at[1]), { interactive: false, zIndexOffset: 800, icon: L.divIcon({ className: '', iconSize: [0, 0], html: `<div class="here end">${text}</div>` }) }).addTo(pins);
-    if (who && !wish && !picked && who.at) L.marker(pt(who.at[0], who.at[1]), { interactive: false, zIndexOffset: 800, icon: L.divIcon({ className: '', iconSize: [0, 0], html: el('div', `here end${who.left.length ? ' over' : ''}`, who.name) }) }).addTo(pins);
+    if (who && !wish && !picked && who.at) L.marker(pt(who.at[0], who.at[1]), { interactive: false, zIndexOffset: 800, icon: L.divIcon({ className: '', iconSize: [0, 0], html: el('div', 'here end over', who.name) }) }).addTo(pins);
     placeNames();
   }
 
@@ -313,8 +339,8 @@
     if ($('#more').open && small.matches) { $('#more').open = false; return; }
     if (picked || !matchMedia('(pointer: coarse)').matches) return;
     const { clientX: x, clientY: y } = e.originalEvent, away = (p) => { const r = p.getBoundingClientRect(); return Math.hypot(r.x + r.width / 2 - x, r.y + r.height / 2 - y); };
-    const [p] = [...document.querySelectorAll('.pin')].filter((q) => !q.item.bare).sort((a, b) => away(a) - away(b));
-    if (p && away(p) < 26) pick(p.item);
+    const [p] = [...document.querySelectorAll('.pin')].filter((q) => q.open).sort((a, b) => away(a) - away(b));
+    if (p && away(p) < 26) p.open();
   });
 
   /* ── The phone's sheet: the list or the open page, at one of three heights ── */
@@ -582,5 +608,5 @@
     };
     check(); setInterval(check, 30000); document.addEventListener('visibilitychange', check);
   }
-  globalThis.SSMAP = { D, people, maskOf, map, pick, show, inside, badges: () => badges, items: D.items, fit };
+  globalThis.SSMAP = { D, people, keeperOf, maskOf, map, pick, show, inside, badges: () => badges, items: D.items, fit };
 })();

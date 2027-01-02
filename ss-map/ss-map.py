@@ -452,6 +452,7 @@ if __name__ == "__main__":
     for v in {i["shop"]["by"] for i in D["items"] if i["shop"]}:
         f = next((f for d in (f"{ART}/traders", f"{art}/traders") if os.path.exists(f := f"{d}/{v}.webp")), None)
         if f: D["traders"][v] = "data:image/webp;base64," + b64(f)
+    D["givers"] = {g: "data:image/webp;base64," + b64(f) for g in {w["giver"] for w in D["wishes"]} if g for f in glob.glob(f"{ART}/traders/*.webp") if os.path.basename(f)[:-5] in slug(g)}
     D["sheet"] = "data:image/webp;base64," + b64(f"{art}/pieces-hd.webp")
     js = "\n".join([txt(f"{HERE}/vendor/leaflet.js")] + [txt(f"{DATA}/js/{f}.js") for f in ("map", "graph", "rooms")])
     page = txt(f"{HERE}/page.html")

@@ -39,7 +39,7 @@ and `jq` on PATH, and uses `openssl` or fetches it).
 | `ss-check.py` | Checks the logic against the save: REACHABLE, TRICKY (needs precise movement), AFTER x (get x first), ACCEPT FIRST (a wish on offer), BLOCKED. Also a CLI: `./ss-save.sh \| ./ss-check.py Whiteward` |
 | `ss-map/ss-map.py` | Builds the route for each missing item and writes the page |
 | `ss-map/ss-text.py` | Item descriptions, read from your installed game when the page is drawn (`SSMAP_GAME` if it isn't in a Steam library) |
-| `ss-traders.py` | Optional, run once: cuts the shopkeepers' pictures, the ability icons and the quest log's icons from your installed game (usage in its docstring). Without it the page shows smaller shopkeepers, an icon for Grindle and Shakra, abilities by name only, and the same icon for every wish |
+| `ss-traders.py` | Optional, run once: cuts the pictures of the shopkeepers and wish givers, the ability icons and the quest log's icons from your installed game (usage in its docstring). Without it the page shows smaller shopkeepers, a wish's icon for who gives it, an icon for Grindle and Shakra, abilities by name only, and the same icon for every wish |
 | `ss-map/page.*` | The page itself, on Leaflet |
 | `ss-improve.py` | Optional: starts the button's session when the page is served, so it works from a phone (setup in its docstring) |
 | `ss-map.sh` | Runs it all: decrypt, draw, publish, open |

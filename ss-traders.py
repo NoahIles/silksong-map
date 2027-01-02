@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Pictures of the shopkeepers and icons of the abilities and wishes, cut from the installed game's own sprites, for the page. Run once; ss-map.py picks them up.
+"""Pictures of the shopkeepers and wish givers, and icons of the abilities and wishes, cut from the installed game's own sprites, for the page. Run once; ss-map.py picks them up.
 
   nix run nixpkgs#uv -- run -q --with UnityPy python -I ss-traders.py <Silksong_Data dir> [out dir]
 
 They go to ~/.local/share/silksong-map/{traders,moves,quests}, never into this repo. Without them the page falls back to the small
-figures pharloom-calculator ships, with none of Grindle or Shakra, names the abilities without an icon, and gives all wishes the same one.
+figures pharloom-calculator ships, with none of Grindle, Shakra or the wish givers, names the abilities without an icon, and gives all wishes the same one.
 """
 import json, os, sys, warnings
 import UnityPy
@@ -12,7 +12,7 @@ from PIL import Image, ImageDraw
 warnings.filterwarnings("ignore")
 UnityPy.config.FALLBACK_UNITY_VERSION = "6000.0.50f1"
 SIZE = 192                                                   # shown at 96 px, so sharp on a phone too
-FIGURES = {  # vendor: bundle, sprite collection, frame
+FIGURES = {  # vendor, or words of a wish's `giver` in logic/wishes.json: bundle, sprite collection, frame
     "grindle": ("thief_assets_all", "Thief Cln", "Thief_idle0000"),
     "forge-daughter": ("tk2dcollections_assets_areadocks", "Forge Daughter Cln", "idle_look_right_loop0000"),
     "frey": ("tk2dcollections_assets_areabell", "Belltown Shop Cln", "belltown_shop_standard0000"),
@@ -23,6 +23,20 @@ FIGURES = {  # vendor: bundle, sprite collection, frame
     "twelfth-architect": ("tk2dcollections_assets_areaunderstore", "Architect Cln", "talk_left0002"),
     "shakra": ("tk2dcollections_assets_mapper", "Mapper Cln", "Mapper_talk_listen_loop0000"),
     "plinney": ("tk2dcollections_assets_areabell", "Plinney Inside Cln", "plinney_inside0001"),
+    "tipp-and-pill": ("tk2dcollections_assets_areabell", "Couriers Packless Cln", "short_packless_idle0000"),
+    "caretaker": ("tk2dcollections_assets_areaenclave", "Enclave Pilgrims Cln", "caretaker_talk0000"),
+    "seamstress": ("tk2dcollections_assets_areawilds", "Seamstress Cln", "talk0002"),
+    "greyroot": ("tk2dcollections_assets_areashellwood", "Wood Witch Cln", "WW_idle0000"),
+    "yarnaby": ("tk2dcollections_assets_areabell", "Doctor Fly Cln", "antic0000"),
+    "zylotol": ("tk2dcollections_assets_areacrawl", "Blue Scientist Cln", "S_idle0000"),
+    "crull-and-benjin": ("tk2dcollections_assets_areadust", "Dust Traders Cln", "dust_trader_small0000"),
+    "huntress": ("tk2dcollections_assets_areaswamp", "Huntress Cln", "Huntress0006"),
+    "mergwin": ("tk2dcollections_assets_areasong", "Great Gourmand Cln", "servant_idle0000"),
+    "nuu": ("tk2dcollections_assets_areagreymoor", "Hunter Fan Inside Cln", "Hunter_fan_idle0003"),
+    "bell-beast": ("tk2dcollections_assets_areabellway", "Bone Beast NPC Cln", "BB_shake0000"),
+}
+BOARDS = {  # the same for wish boards: atlas, sprite. Songclave's has none of its own
+    "bellhart-wish-board": ("bell", "belltown_quest_board_larger"), "bone-bottom-wish-board": ("bonetown", "bonebottom_quest_board"), "pharloom-bay-wish-board": ("bay", "Bay_wishwall_0000_1_boards"),
 }
 
 CORE = "Inv_0029_spell_core_outer_icons_0000_1"
@@ -122,8 +136,11 @@ if __name__ == "__main__":
     if len(sys.argv) < 2: sys.exit(__doc__)
     out = sys.argv[2] if len(sys.argv) > 2 else os.path.expanduser("~/.local/share/silksong-map/traders")
     os.makedirs(out, exist_ok=True)
-    for vendor, (bundle, collection, frame) in FIGURES.items():
-        im = sprites(sys.argv[1], bundle, collection)[frame]()
+    def board(atlas, sprite):
+        env = UnityPy.load(f"{sys.argv[1]}/StreamingAssets/aa/StandaloneLinux64/atlases_assets_assets/sprites/_atlases/{atlas}.spriteatlas.bundle")
+        im = next(o for o in env.objects if o.type.name == "Sprite" and o.peek_name() == sprite).read().image.convert("RGBA"); return im.crop(im.getbbox())
+    for vendor, at in (FIGURES | BOARDS).items():
+        im = board(*at) if vendor in BOARDS else sprites(sys.argv[1], *at[:2])[at[2]]()
         im.thumbnail((SIZE, SIZE), Image.Resampling.LANCZOS)
         im.save(f"{out}/{vendor}.webp", quality=90, method=6)
         print(vendor, im.size)
