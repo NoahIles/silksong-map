@@ -177,7 +177,7 @@ HOW[_L + "bottom", _L + "shard"] = ("Come in by a lower door: from the upper hal
     "(just left of the middle) with an upward attack, and a ladder drops. Climb to the hidden room above. The big block closes the shaft in its ceiling, just right of the ladder: hit it from below and it shoots up past the upper hallway. "
     "Climb the shaft, cling to the block's right side, climb over its top and go left. The shard is in the glass lamp hanging there: break it.")
 HOW[_L + "top", _L + "shard"] = "The big block is up: cling to its right side, climb over its top and go left. The shard is in the glass lamp hanging there: break it."
-if not C.SWITCH["event:mapper/bc7da1e8-413e-424e-8f17-0745171e77e0"][1]:
+if not C.done("Bone_East_11", "Bone East 11 Cross Over Group"):
     _F = "far-fields/far-fields-upper-shaft#"
     HOW[_F + "left-march-bridge-room", _F + "right-march-bridge-room"] = ("Hit the lever just inside: it opens the gates at both ends and puts the bridge across the shaft, for good. "
         "From the shaft itself the gates stay shut, so this is the way in until then.")
@@ -246,7 +246,7 @@ def route(name, text, node, st, w):
         if not n: return None
         nodes = C.walk(n, state, w, start)
         final = next((c[0] for nd, cl in w.checks[target] if nd == n for c in cl if c[0] <= state[1] and c[1] <= state[2]), ())
-        return {"to": target, "ok": not start or nodes[0][0] in start, "steps": steps_of(nodes, final, target, state[1]), "n": len(nodes), "node": n}
+        return {"to": target, "ok": not start or nodes[0][0] in start, "steps": steps_of(nodes, final, target, state[1]), "shut": C.forced(nodes, state[2]), "n": len(nodes), "node": n}
     keys = [n for n in w.checks if "Simple Key" in n and not C.taken(n)]
     more = {i: [n for n in w.checks if rx.search(n) and not C.taken(n)] for i, rx in C.MORE.items()}
     while first:
@@ -259,7 +259,8 @@ def route(name, text, node, st, w):
     if last: legs.append(last)
     if not start_room: notes.append("The logic has no room for your last bench; this path starts where the game does.")
     elif any(not l["ok"] for l in legs): notes.append("No way found from the previous stop: that part starts where the game does.")
-    for l in legs: del l["node"], l["n"]
+    for room in dict.fromkeys(r for l in legs for r in l["shut"]): notes.append(f"A gate or wall in {G['rooms'][room]} only opens from its other side, and no way round it was found.")
+    for l in legs: del l["node"], l["n"], l["shut"]
     return {"legs": legs, "notes": notes}
 
 

@@ -9,7 +9,7 @@ REACHABLE = with what the save holds. TRICKY = also needs precise movement or an
 AFTER x = x is itself obtainable now, get it first. ACCEPT FIRST = a wish on offer has to be accepted. BLOCKED = needs something not obtainable yet.
 Fights are assumed winnable and are listed on the path. Rosary prices are assumed affordable.
 """
-import functools, gzip, json, os, re, sys
+import collections, functools, gzip, json, os, re, sys
 from collections import deque
 
 G = json.load(gzip.open(os.path.join(os.path.dirname(os.path.realpath(__file__)), "logic", "ss_graph.json.gz")))
@@ -479,16 +479,11 @@ def shut(a, b, events):
 
 
 SEEN = {s.lower() for s in P["scenesVisited"]}
-# Switches the save can tell on or off: event -> (what it is, is it done?). A path has to pass by one that isn't done before a way it opens.
+# Switches inside a room that the save can tell on or off (those between its doors: GATES): event -> (what it is, is it done?). A path has to pass by one that isn't done before a way it opens.
 # ponytail: only switches checked in the game's scene files. Every switch of the logic that the save has unhit would be too many: it has Sherma's door
 # in The Marrow as one you hit from behind, and then the first hour goes by a Bellway that isn't open yet.
 SWITCH = {"event:mapper/be0fea63-a83e-45b9-a3e0-0fb069abc886": ("Ladder down", done("Library_05", "attic_ladder")),
-          "event:mapper/2bcd3044-2e86-4845-87d5-6b0f8a41becf": ("Big block up", INTS.get(("library_05", "Library Sliding Plat Tall"), 0) == 1),
-          # Both levers of the Far Fields Upper Shaft's bridge are past its gates, in the rooms at its two ends (bone_east_11.bundle)
-          "event:mapper/bc7da1e8-413e-424e-8f17-0745171e77e0": ("Bridge lever hit", done("Bone_East_11", "Bone East 11 Cross Over Group")),
-          # The lever of the Far Fields Deep Entrance's right gate is behind it (bone_east_24), the one of the Deep Docks' big hatch under it (dock_02b)
-          "event:mapper/ba61867d-62de-4e6f-968f-655535522454": ("Gate lever hit", done("Bone_East_24", "ant_lever_persistent (1)")),
-          "event:mapper/4431485a-6f3f-46fc-9cd2-f595f370bdea": ("Hatch lever hit", done("Dock_02b", "Song_lever_side"))}
+          "event:mapper/2bcd3044-2e86-4845-87d5-6b0f8a41becf": ("Big block up", INTS.get(("library_05", "Library Sliding Plat Tall"), 0) == 1)}
 TODO, TODO_AT = set(), set()
 USED = {}                                                    # event -> the rooms where a way asks for it
 for a, b, r in G["edges"]:
@@ -505,36 +500,74 @@ still_shut()
 
 
 WALKS = {}                                                   # (state, world, start) -> a search to go on with: a map asks for hundreds of paths from the same bench
-def walk(node, st, w, start=None, walls=True):
+# Walls and gates that open from one side only, and what Act 3 puts in the way (ss-gates.py): those still shut in this save.
+# The logic has most of them as open once their lever or wall can be reached at all, and knows none that Act 3 adds.
+GATES = collections.defaultdict(list)                        # room -> [({way in or out (from, to): its side}, sides it opens from, what opens it once had on the way)]
+for r in json.load(open(os.path.join(os.path.dirname(os.path.realpath(__file__)), "logic", "gates.json"))):
+    if r["act"] in (0, 3 if g("blackThreadWorld") else 2) and not any(g(i[5:]) if i.startswith("flag:") else done(*i.split("/", 1)) if "/" in i else done(r["scene"], i) for i in r["ids"]):
+        row = {tuple(w): n for n, ways in enumerate(r["sides"]) for w in ways}, r["from"], "Silk Soar" if "flag:hasSuperJump" in r["ids"] else None
+        for room in {a.split("#")[0] for a, _ in row[0]}: GATES[room].append(row)
+
+
+def enter(a, b, side, items, force=False):
+    """The sides of GATES after going from a to b, None if one is in the way (unless forced). A path's first and last room have none: the save and the logic don't say where in it that is."""
+    here, there = a.split("#")[0], b.split("#")[0]
+    if here == there: return side
+    for n, (ways, opens, by) in enumerate(GATES.get(here, ())):
+        if not force and by not in items and (out := ways.get((a, b))) is not None and any(k == n and i != out and i not in opens for k, i in side): return None
+    return frozenset((n, ways[b, a]) for n, (ways, *_) in enumerate(GATES.get(there, ())) if (b, a) in ways)
+
+
+def forced(nodes, items):
+    """The scenes where a path of walk() goes through a gate that is shut from that side, for want of another way."""
+    side, out = frozenset(), []
+    for (a, _), (b, _) in zip(nodes, nodes[1:]):
+        if (to := enter(a, b, side, items)) is None: out.append(a.split("#")[0]); to = enter(a, b, side, items, True)
+        side = to
+    return out
+
+
+def walk(node, st, w, start=None, walls=True, gates=True):
     """[(node, clause used to get there or None)] from `start` nodes (default: the last bench; the game's start if the logic has no room for it).
-    With no way past the walls still shut, it takes them as broken: the way back out of a place breaks none, the way in did."""
+    With no way past the walls still shut, it takes them as broken: the way back out of a place breaks none, the way in did. Then, last, as few of the GATES as it can."""
     _, got, items = st
     todo = TODO if walls else TODO & SWITCH.keys()
     def ok(a, b, cl, hit):
         for c in cl:
             if c[0] <= got and c[1] <= items and c[0] & todo <= hit and not shut(a, b, c[0]): return c
-    def at(n, hit):                                          # a place, and the switches of TODO hit by then, with those within reach there
+    def at(n, hit, side=frozenset()):                        # a place, the switches of TODO hit by then, with those within reach there, and the sides of this room's GATES it was entered on
         hit = frozenset(e for e in hit if e in SWITCH or n.split("#")[0] in USED[e])  # ponytail: a wall is forgotten away from its room, or every set of broken walls is a search of its own
         # a spot with no way on is only there to be hit from beside it: the logic's way to write a wall that breaks from either side
         spots = [n] * (n in TODO_AT) + [b for b, cl in w.edges.get(n, ()) if b in TODO_AT and not w.edges.get(b) and ok(n, b, cl, hit)]
         while more := {i for s in spots for i, cl in w.events.get(s, ()) if i in todo and i not in hit and ok(s, s, cl, hit)}: hit = hit | more
-        return n, hit
+        return n, hit, side
     if start is None:
         here = {c[0].split("#")[0] for n, v in CHECKS.items() if G["locations"].get(n, {}).get("scene") == P["respawnScene"] for c in v}
         start = [n for n in st[0] if n.split("#")[0] in here]
-    key = id(st), id(w), tuple(start), walls
+    start = start or [n for n, v in st[0].items() if not v]
+    key = id(st), id(w), tuple(start), walls, gates
     if key not in WALKS:
         came = {at(n, frozenset()): None for n in start}; first = {}
         for t in came: first.setdefault(t[0], t)
-        WALKS[key] = came, first, deque(came), {n: [h] for n, h in came}, st, w         # st and w: kept, so their ids stay theirs
-    came, first, q, best, *_ = WALKS[key]
-    while q and node not in first:
+        WALKS[key] = came, first, deque(came), {t[0]: [t[1:]] for t in came}, deque(), st, w     # st and w: kept, so their ids stay theirs
+    came, first, q, best, later, *_ = WALKS[key]
+    while (q or later) and node not in first:
+        if not q:                                            # nowhere else to go: through the gates met so far
+            for s, b, c in later:
+                if (t := at(b, s[1], enter(s[0], b, s[2], items, True))) not in came: came[t] = (s, c); q.append(t); first.setdefault(b, t); best.setdefault(b, []).append(t[1:])
+            later.clear(); continue
         s = q.popleft()
         for b, cl in w.edges.get(s[0], ()):
-            if (c := ok(s[0], b, cl, s[1])) and (t := at(b, s[1])) not in came and not any(t[1] <= h for h in best.get(b, ())):
-                came[t] = (s, c); q.append(t); first.setdefault(b, t); best.setdefault(b, []).append(t[1])  # been here with as much done: nothing new
+            if not (c := ok(s[0], b, cl, s[1])): continue
+            if (side := enter(s[0], b, s[2], items)) is None:
+                if not gates: later.append((s, b, c))
+                continue
+            t = at(b, s[1], side)
+            if t not in came and not any(t[1] <= h and i <= t[2] for h, i in best.get(b, ())):
+                came[t] = (s, c); q.append(t); first.setdefault(b, t); best.setdefault(b, []).append(t[1:])  # been here with as much done and no more shut: nothing new
     end = first.get(node)
-    if not end and walls: return walk(node, st, w, start, False)
+    if not end and walls: return walk(node, st, w, start, False, gates)
+    if not end and gates: return walk(node, st, w, start, True, False)
     if not end: came, end = {(n, None): v and ((v[0], None), v[1]) for n, v in st[0].items()}, (node, None)
     out, n = [], end
     while n:

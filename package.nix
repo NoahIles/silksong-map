@@ -19,7 +19,7 @@
 }: let
   src = lib.fileset.toSource {
     root = ./.;
-    fileset = lib.fileset.unions [./ss-save.sh ./logic/ss_graph.json.gz ./logic/wishes.json ./logic/journal.json ./ss-check.py ./ss-map.sh ./ss-map];
+    fileset = lib.fileset.unions [./ss-save.sh ./logic/ss_graph.json.gz ./logic/wishes.json ./logic/journal.json ./logic/gates.json ./ss-check.py ./ss-map.sh ./ss-map];
   };
 
   # Deleted upstream: builds only where the copy is already in the Nix store. CI adds it from the private

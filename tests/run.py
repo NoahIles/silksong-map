@@ -148,6 +148,26 @@ def far_gates():
     check("gates open: straight through both", c == "reach" and not told and "Ant_09" not in opened and "Bone_East_18" not in opened and "Bone_East_24" in opened, (c, opened, told))
 
 
+def act3_walls():
+    # Act 3 puts a wall between the Deep Docks and Hunter's March that only breaks from the March; before it there's a lever on that side (Noah's report 2027-01-01)
+    def through(act3, *hit):
+        s = save(respawnScene="Bone_East_05", blackThreadWorld=act3, scenesVisited=["Tut_01", "Bonetown", "Bone_East_05", "Bone_East_04", "Bone_East_04b", "Ant_05b", "Ant_14", "Ant_04", "Ant_03", "Ant_02", "Bone_08"])
+        s["sceneData"]["persistentBools"]["serializedList"] = [{"SceneName": "Ant_05b", "ID": i, "Value": i in hit} for i in ("One Way Wall", "ant_lever_persistent")]
+        ways = [[x["scene"] for l in i["route"]["legs"] for x in l["steps"]] for i in items(s).values() if (i["scene"] or "").startswith("Ant_") and "route" in i]
+        return len(ways), sum("Ant_05b Ant_14" in " ".join(w) for w in ways)
+    for name, act3, hit, open_ in (("Act 3, wall whole", True, ["ant_lever_persistent"], False), ("Act 3, wall broken", True, ["One Way Wall"], True),
+                                   ("Act 2, lever not hit", False, [], False), ("Act 2, lever hit", False, ["ant_lever_persistent"], True)):
+        n, by = through(act3, *hit); check(f"Deep Docks to Hunter's March: {name}", n and bool(by) == open_, (n, by))
+    # Every wall and gate of logic/gates.json shut, in both acts: the only place without a way round is the one above the nursery, which Act 3 roofs over
+    for act3, want in ((False, []), (True, [("Hunt: Baby Room Interior Secret (Hang_14)", "High Halls Baby Room")])):
+        bad = [(n, t.split(" wall in ")[1].split(" only ")[0]) for n, t in through_gates(page_data(save(respawnScene="Bone_East_05", blackThreadWorld=act3)))]
+        check(f"all gates shut, Act {3 if act3 else 2}: ways round them", bad == want, bad[:5])
+
+
+def through_gates(d):
+    return [(i["n"], n) for i in d["items"] for n in (i.get("route") or {}).get("notes", []) if "only opens from its other side" in n]
+
+
 def church():
     # The gate into Pilgrim's Rest Church opens with a switch inside: no way in there for a save that was never in the church
     flea = "Far Fields - Pilgrim's Rest Church - Flea"
@@ -169,7 +189,8 @@ def library():
     # Library_05: the block over the shaft moves only once the ladder below it is down, so the way to the shard is by a lower door until the save says both are done
     def shard(ladder, block):
         s = save(respawnScene="Song_Enclave", scenesVisited=["Tut_01", "Bonetown", "Library_04", "Library_05", "Library_06"], blackThreadWorld=True)
-        s["sceneData"]["persistentBools"]["serializedList"] = [{"SceneName": "Library_05", "ID": "attic_ladder", "Value": ladder}]
+        s["sceneData"]["persistentBools"]["serializedList"] = [{"SceneName": "Library_05", "ID": "attic_ladder", "Value": ladder},
+            *({"SceneName": "Library_04", "ID": i, "Value": True} for i in ("Song_lever_side (1)", "Top Shortcut"))]      # the gates on the way to the upper door, open
         s["sceneData"]["persistentInts"] = {"serializedList": [{"SceneName": "Library_05", "ID": "Library Sliding Plat Tall", "Value": int(block)}]}
         i = items(s)["Whispering Vaults - Mask Shard"]
         return i["c"], i["route"]["legs"][-1]["steps"]
@@ -465,7 +486,7 @@ def where_next():
         d = trips(**kw); odd = sound_trips(d); check(f"suggestions sound: {name}", d["next"] and not odd, odd or "none")
     hunts = lambda d: [s["n"] for t in d["next"] for s in t["stops"] if s["n"].startswith("Hunt: ")]
     check("the journal counts, and only while it has something to fill", hunts(trips()) and not hunts(trips(**full)), (hunts(trips()), hunts(trips(**full))))
-    here, there = (trips(respawnScene=b, blackThreadWorld=True)["next"][0]["area"] for b in ("Bonetown", "Song_Enclave")); check("they follow the last bench", here != there, (here, there))
+    here, there = (trips(respawnScene=b, blackThreadWorld=True)["next"][0]["stops"][0]["n"] for b in ("Bonetown", "Song_Enclave")); check("they follow the last bench", here != there, (here, there))
 
 
 def coverage():
@@ -483,12 +504,12 @@ def real():
         r = t.result(); check(f"{f}: all it holds is reachable", not r.returncode, (r.stdout + r.stderr)[-600:])
         try: d = m.result(); odd = odd_routes(d)
         except Exception as e: check(f"{f}: draws", False, e); continue
-        check(f"{f}: every route sound", not odd, odd[:5]); bad = sound_trips(d); check(f"{f}: suggestions sound", not bad, bad)
+        check(f"{f}: every route sound", not odd, odd[:5]); bad = through_gates(d); check(f"{f}: no route through a shut gate", not bad, bad[:5]); bad = sound_trips(d); check(f"{f}: suggestions sound", not bad, bad)
         game, ours = d["save"]["pct"], sum(r["n"] for r in [*d["done"]["rows"], d["done"]["sea"]]); check(f"{f}: completion adds up to the game's {game}%", ours == game, ours)
     HERE.log.append((True, f"{len(files)} real saves"))
 
 
-GROUPS = {g.__name__: g for g in (shops, flags, one_way_wall, wrong_side, far_gates, church, library, flea_caravan, green_prince, souls, wish_parts, log_icons, wish_states, cursed, sentinel, counted, wish_list, sea, routes, fallen_tower, abyss, last_bench, completion, hunters_journal, where_next, coverage, real)}
+GROUPS = {g.__name__: g for g in (shops, flags, one_way_wall, wrong_side, far_gates, act3_walls, church, library, flea_caravan, green_prince, souls, wish_parts, log_icons, wish_states, cursed, sentinel, counted, wish_list, sea, routes, fallen_tower, abyss, last_bench, completion, hunters_journal, where_next, coverage, real)}
 
 
 def run(group):

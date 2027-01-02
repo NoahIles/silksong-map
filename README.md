@@ -40,6 +40,8 @@ and `jq` on PATH, and uses `openssl` or fetches it).
 | `logic/wishes.json` | Every wish: who gives it, what the game wants first, what it asks for and where that is, and for some the steps that get it offered (`first`). Sea of Sorrow's places end in `#sea`: the logic has no rooms there, so they get a pin but no route |
 | `logic/journal.json` | The Hunter's Journal: each entry's kills, its rooms with how many are there and what the save must say for that, and which fights fill other entries |
 | `ss-journal.py` | Rebuilds that from the installed game's files (usage in its docstring) |
+| `logic/gates.json` | Walls and gates that open from one side only, and what Act 3 puts in the way: which doors of the room they keep apart, and from which side they open |
+| `ss-gates.py` | Rebuilds that from the installed game's files (usage in its docstring) |
 | `ss-build-logic.py` | Rebuilds that graph from the randomizer and the installed game's files (usage in its docstring) |
 | `ss-save.sh` | Decrypts a save to JSON, read only |
 | `ss-check.py` | Checks the logic against the save: REACHABLE, TRICKY (needs precise movement), AFTER x (get x first), ACCEPT FIRST (a wish on offer), BLOCKED. Also a CLI: `./ss-save.sh \| ./ss-check.py Whiteward` |
