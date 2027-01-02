@@ -471,8 +471,12 @@ def page(chromium, out):
     text = base64.b64encode(body); n, size = len(text), bytearray()
     while n >= 128: size.append(n & 127 | 128); n >>= 7
     size.append(n)
-    with open(f"{out}/user1.dat", "wb") as f: f.write(bytes(22) + size + text + b"\x0b")
-    env = os.environ | {"SSMAP_SAVE": f"{out}/user1.dat", "SSMAP_OUT": f"{out}/page.html", "SSMAP_CLAUDE_CWD": "/tmp/ssmap-checkout"}
+    game = f"{out}/config/unity3d/Team Cherry/Hollow Knight Silksong"   # two Steam accounts: the one played last is drawn
+    for account, data, age in ("1", b"an older save", 60), ("2", bytes(22) + size + text + b"\x0b", 0):
+        os.makedirs(f"{game}/{account}", exist_ok=True)
+        with open(f"{game}/{account}/user1.dat", "wb") as f: f.write(data)
+        os.utime(f"{game}/{account}/user1.dat", (time.time() - age,) * 2)
+    env = {k: v for k, v in os.environ.items() if k != "SSMAP_SAVE"} | {"XDG_CONFIG_HOME": f"{out}/config", "SSMAP_OUT": f"{out}/page.html", "SSMAP_CLAUDE_CWD": "/tmp/ssmap-checkout"}
     subprocess.run(["bash", f"{ROOT}/ss-map.sh"], env=env, check=True)
     sys.exit(subprocess.run([sys.executable, f"{ROOT}/ss-map/ui-check.py", chromium, f"{out}/page.html", out]).returncode)
 
