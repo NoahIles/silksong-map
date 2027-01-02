@@ -383,7 +383,7 @@
       ...(i && i.route ? [`Route shown: ${i.route.legs.map((l) => l.steps.map((s) => `${s.n}. ${s.text}`).join('; ')).join(' | ').slice(0, 1500)}`] : [])].join('\n');
   };
   say.value = sessionStorage.getItem(DRAFT) || ''; fix.open = !!say.value;
-  say.oninput = () => sessionStorage.setItem(DRAFT, say.value);
+  const TRY = 'ssmap-try'; say.oninput = () => { sessionStorage.setItem(DRAFT, say.value); sessionStorage.removeItem(TRY); };   // TRY: the note's id. The server opens one session per id, so a note sent twice is safe
   // Served by a web server, ss-improve.py behind it starts the session. Opened as a file, a link opens a terminal in the repo.
   const status = $('#asked'), ASKED = 'ssmap-asked';
   const told = (r) => {
@@ -400,13 +400,15 @@
     }
     e.preventDefault(); if (asking) return;
     if (!say.value.trim()) { status.textContent = 'Write what should change first.'; say.focus(); return; }
-    asking = true; status.textContent = 'Starting a session, this can take half a minute...';
+    const b = $('#ask'), busy = (on) => { asking = say.readOnly = on; b.setAttribute('aria-disabled', on); b.textContent = on ? 'Starting...' : 'Start a Claude session'; };
+    busy(true); status.textContent = 'Starting a session, this can take half a minute...';
     try {
-      const a = await fetch('/improve', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ note: say.value, prompt: prompt() }) });
+      const id = sessionStorage.getItem(TRY) || crypto.randomUUID(); sessionStorage.setItem(TRY, id);
+      const a = await fetch('/improve', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, note: say.value, prompt: prompt() }) }).catch(() => { throw new Error('no answer, so it may have started. Try again: the same note never starts two'); });
       const r = await a.json().catch(() => ({})); if (!a.ok) throw new Error(r.error || `the server answered ${a.status}`);
-      told(r); say.value = ''; sessionStorage.removeItem(DRAFT); sessionStorage.setItem(ASKED, JSON.stringify(r));
-    } catch (err) { status.textContent = `No session started: ${err.message}. Your note is still here.`; }
-    asking = false;
+      told(r); say.value = ''; sessionStorage.removeItem(DRAFT); sessionStorage.removeItem(TRY); sessionStorage.setItem(ASKED, JSON.stringify(r));
+    } catch (err) { status.textContent = `No session yet: ${err.message}. Your note is still here.`; }
+    busy(false);
   };
   $('#copy').onclick = async (e) => {
     const b = e.currentTarget; b.textContent = await navigator.clipboard.writeText(prompt()).then(() => 'Copied', () => 'Copying failed');
@@ -601,7 +603,7 @@
   if (location.protocol === 'https:') {                     // hosted: reload when a newer map is up, the #target brings the route back
     let seen;
     const check = async () => {
-      if (document.hidden || (document.hasFocus() && document.activeElement === say)) return;   // not while the player is typing
+      if (document.hidden || asking || (document.hasFocus() && document.activeElement === say)) return;   // not while the player is typing, or a session is starting
       const r = await fetch(location.pathname, { method: 'HEAD', cache: 'no-store' }).catch(() => null), tag = r && r.ok && r.headers.get('etag');
       if (tag && seen && tag !== seen) location.reload();
       if (tag) seen = tag;
