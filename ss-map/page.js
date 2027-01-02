@@ -65,7 +65,7 @@
 
   /* ── Pins ── */
   const on = { v: new Set(['reach', 'tricky', 'after', 'accept', 'wish', 'noroute', 'blocked']), k: new Set(D.kinds.filter((k) => k[2]).map((k) => k[0])) };
-  const iconOf = (i) => D.icons[i.icon] || D.icons[i.n] || D.icons[D.kinds.find((k) => k[0] === i.k)[1]];
+  const iconOf = (i) => (i.prey && D.icons[`journal:${i.prey[0][0]}`]) || D.icons[i.icon] || D.icons[i.n] || D.icons[D.kinds.find((k) => k[0] === i.k)[1]];
   const PLACE = { room: 'Only the room is known, so the pin is in its middle.', off: 'The game has it outside the shape the map draws for its room, so this spot is approximate.', door: 'It is inside a room the map doesn\'t draw, so the pin is at that room\'s door.' };
   const pins = L.layerGroup().addTo(map);
   let query = '', picked = null, wish = null, who = null, tab = 'items', tags = [];   // wish, who: the wish or person the map is kept to
@@ -94,6 +94,8 @@
     }
     return box;
   }
+  for (const i of D.items) for (const l of i.route ? i.route.legs : []) for (const s of l.steps) s.uses = (s.uses || []).map((n) => D.uses[n]);
+  const entryOf = (i) => i.k === 'Hunt' ? i.prey.map(([n]) => D.journal.find((e) => e.name === n)) : D.journal.filter((e) => !e.full && i.n === `Boss: ${e.name}`);   // what it gives the Hunter's Journal
   const wishOf = (i) => (i.for || []).map((n) => D.wishes.find((w) => w.name === n)).filter(Boolean);
   const wishIcon = (w) => { const e = el('img'); e.src = D.icons[w.icon] || D.icons.Wish; e.alt = ''; return e; };   // as in the game's quest log
   const STANDS = { open: 'Accepted', offered: 'You can accept it now', later: 'Not on offer yet', done: 'Finished' };
@@ -185,7 +187,7 @@
   const marksOf = (w) => [['Accept here', w.giverAt, w.state === 'later'], ['Hand in here', w.handAt, w.state === 'open' && w.n < w.of]].filter(([, at, now]) => at && now);
   const go = (p) => { if (p.at) fit(L.latLngBounds([pt(p.at[0], p.at[1])]), 1.5); };
   const frame = (w) => { const at = [...w.all.map((i) => i.at), ...marksOf(w).map((m) => m[1])].filter(Boolean); if (at.length) fit(L.latLngBounds(at.map((p) => pt(p[0], p[1]))), 1.5); };
-  const hit = (i) => [i.n, i.for ? `${i.for.join(' ')} quest wish` : '', i.k, i.area, i.scene, i.req].join(' ').toLowerCase().includes(query);
+  const hit = (i) => [i.n, i.for ? `${i.for.join(' ')} quest wish` : '', i.k, i.area, i.scene, i.req, ...(i.prey || []).map((p) => p[0])].join(' ').toLowerCase().includes(query);
   const listed = () => D.items.filter((i) => i === picked || (on.v.has(i.c) && (query ? hit(i) : on.k.has(i.k))));
   const shown = () => wish ? wish.all : who && !picked ? D.items.filter((i) => i.c !== 'taken' && keeperOf(i) === who) : listed();
   function stops() {   // what gets a pin: {at, i: an item} or {at, p: a person, has: their items}. A wish's own map keeps its parts apart
@@ -350,7 +352,7 @@
   const cover = () => tall(Math.min(level, 1));   // how much of the map it hides; at its tallest there is no map to speak of
   let drag = null;
   for (const e of [$('#grip'), $('#list header')]) {
-    e.onpointerdown = (v) => { if (sheeted() && v.isPrimary && !v.target.closest('#dock')) { drag = { y: v.clientY, h: $('#list').offsetHeight, by: 0 }; e.setPointerCapture(v.pointerId); } };
+    e.onpointerdown = (v) => { if (sheeted() && v.isPrimary && !v.target.closest('#dock, #hj')) { drag = { y: v.clientY, h: $('#list').offsetHeight, by: 0 }; e.setPointerCapture(v.pointerId); } };
     e.onpointermove = (v) => {
       if (!drag) return;
       drag.by = drag.y - v.clientY; if (Math.abs(drag.by) < 6) return;
@@ -361,7 +363,7 @@
       const { h, by } = drag; drag = null; document.body.classList.remove('dragging'); if (Math.abs(by) < 6) return;
       const to = h + by + Math.sign(by) * 70; setSheet([0, 1, 2].sort((a, b) => Math.abs(tall(a) - to) - Math.abs(tall(b) - to))[0]); pulled = true; setTimeout(() => { pulled = false; }, 50);
     };
-    e.onclick = (v) => { if (sheeted() && !pulled && !v.target.closest('#dock')) setSheet(level === 1 ? 0 : 1); };
+    e.onclick = (v) => { if (sheeted() && !pulled && !v.target.closest('#dock, #hj')) setSheet(level === 1 ? 0 : 1); };
   }
   let pulled = false;   // the click that ends a pull is not a tap
   function fit(b, max = 2.6) {
@@ -378,7 +380,7 @@
     const i = picked, c = map.getCenter();
     return [`Improve the Silksong map${D.ask.url ? ` (${D.ask.url})` : ''}: ${say.value.trim()}`, '',
       `Source: the silksong-map repo you are in; its README says how to check a change.`, '',
-      `On screen: map from ${document.lastModified}, Act ${D.save.act}, last bench ${bench.name} (${bench.scene}), centre ${Math.round(c.lng)},${Math.round(-c.lat)} zoom ${map.getZoom().toFixed(1)}, window ${innerWidth}x${innerHeight}.`,
+      `On screen: map from ${document.lastModified}, Act ${D.save.act}, last bench ${bench.name} (${bench.scene}), centre ${Math.round(c.lng)},${Math.round(-c.lat)} zoom ${map.getZoom().toFixed(1)}, window ${innerWidth}x${innerHeight}.`, ...(jbox.hidden ? [] : ['On the Hunter\'s Journal page, not the map.']),
       ...(wish ? [`Wish open: ${wish.name}, ${STANDS[wish.state]}${wish.of ? `, ${wish.n} of ${wish.of}` : ''}`] : who ? [`Person open: ${who.name}`] : []), ...(i ? [`Selected: ${i.n} (${i.scene}), ${i.v}`] : []),
       ...(i && i.route ? [`Route shown: ${i.route.legs.map((l) => l.steps.map((s) => `${s.n}. ${s.text}`).join('; ')).join(' | ').slice(0, 1500)}`] : [])].join('\n');
   };
@@ -460,8 +462,13 @@
     if (i.shop) box.append(trader(i));
     for (const w of wishOf(i)) if (w !== wish) box.append(wishRow(w));
     if (i.desc) box.append(el('p', 'note', `${i.item}: ${i.desc}`));
-    const wiki = el('a', '', `${i.item} on the wiki`); wiki.href = i.wiki; wiki.target = '_blank'; wiki.rel = 'noopener';
-    const p = el('p', 'note'); p.append(wiki); box.append(p);
+    if (i.wiki) {
+      const wiki = el('a', '', `${i.item} on the wiki`); wiki.href = i.wiki; wiki.target = '_blank'; wiki.rel = 'noopener';
+      const p = el('p', 'note'); p.append(wiki); box.append(p);
+    }
+    const prey = entryOf(i);
+    if (prey.length) box.append(el('h3', '', 'For the Hunter\'s Journal'), ...prey.map((e) => entryRow(e, i)));
+    if (i.prey) box.append(el('p', 'note', 'The way goes to the room, not to each enemy in it. Most come back after a rest at a bench.'));
     const poor = i.shop && i.shop.price > D.save.rosaries && (i.c === 'reach' || i.c === 'tricky');
     if (poor) box.append(el('p', 'note', 'You can get there now, but not pay for it yet.')); else if (VERDICT[i.c][1]) box.append(el('p', 'note', VERDICT[i.c][1]));
     if (i.wish) box.append(el('p', 'note', `The wish: ${i.wish[0]} (${{ accepted: 'you have accepted it', 'not taken': 'you haven\'t accepted it yet' }[i.wish[1]]})`));
@@ -497,15 +504,89 @@
   function setTab(t) { if (t !== tab) { tab = t; $('#rows').scrollTop = 0; keep('tab', t); } }
   function itemRow(i) {
     const r = el('button', `row${i === picked ? ' on' : ''}`), t = el('span', '', i.n); r.dataset.n = i.n; r.innerHTML = `<img alt="" src="${iconOf(i)}">`;
-    t.append(el('small', '', [i.for ? `For ${i.for.join(', ')}` : '', i.area, i.c === 'after' || i.c === 'blocked' ? said(i) : steps(i), i.sure ? '' : 'maybe taken'].filter(Boolean).join(', ')));
+    t.append(el('small', '', [i.for ? `For ${i.for.join(', ')}` : '', i.prey ? i.prey.map((p) => p[0]).join(', ') : '', i.area, i.c === 'after' || i.c === 'blocked' ? said(i) : steps(i), i.sure ? '' : 'maybe taken'].filter(Boolean).join(', ')));
     r.append(t); if (i.shop && i.c !== 'taken') r.append(price(i.shop)); r.onclick = () => pick(i === picked ? null : i); return r;
   }
+  /* ── Where to go next: each trip is an area with what one visit gets done there, and what its way passes. ss-map.py suggest() picks them ── */
+  const plural = (n, s) => `${n} ${s}${n === 1 ? '' : /[^aeiou]y$/.test(s) ? '' : 's'}`.replace(/([^aeiou])y$/, (m, c) => n === 1 ? m : `${c}ies`);
+  function trips(box) {
+    if (!D.next.length) return;
+    box.append(el('h3', '', 'Where to go next'));
+    D.next.forEach((t, n) => {
+      const key = `trip:${t.area}`, d = el('details', 'trip'), s = el('summary', 'score'), words = el('span'), stops = t.stops.map((p) => [D.items.find((i) => i.n === p.n), p]), kinds = new Map();
+      for (const [i] of stops) if (i.k !== 'Hunt' && i.k !== 'Boss') kinds.set(i.k, (kinds.get(i.k) || 0) + 1);
+      if (!unfolded.has('trips') && !n) unfolded.add(key);   // the best one starts open
+      const gets = [t.entries.length && `fills ${plural(t.entries.length, 'journal entry')}`, ...[...kinds].map(([k, c]) => plural(c, k.toLowerCase()))].filter(Boolean).join(', ');
+      words.append(el('span', '', t.area), el('small', '', `${plural(t.rooms, 'room')} there and around: ${gets || 'kills for the journal'}`));
+      if (t.later.length) words.append(el('small', 'warn', `To come back for: ${t.later.slice(0, 2).join(', ')}${t.later.length > 2 ? ` and ${t.later.length - 2} more` : ''}`));
+      s.append(el('b', 'num', n + 1), words); d.open = unfolded.has(key); d.ontoggle = () => { unfolded.add('trips'); d.open ? unfolded.add(key) : unfolded.delete(key); };
+      d.append(s, ...stops.map(([i, p]) => { const r = itemRow(i), t = r.querySelector('small'); if (p.by) t.prepend('On the way. '); return r; })); box.append(d);
+    });
+    box.append(el('p', 'note', `From your last bench, most done for the rooms crossed.${D.done.sea.names.length ? ' The Sea of Sorrow is left out: no routes are known there.' : ''}`));
+  }
+
+  /* ── The Hunter's Journal: a page of its own at /hunters-journal (#journal in a file), the same document so the way back is instant ── */
+  const hosted = location.protocol !== 'file:', due = D.journal.filter((e) => !e.optional), fullOnes = due.filter((e) => e.full).length, jbox = $('#journal');
+  const preyAt = (e, i) => (i.prey && i.prey.find((p) => p[0] === e.name) || [0, 1])[1];
+  const entryIcon = (e) => { const g = el('img'); g.src = D.icons[`journal:${e.name}`] || D.icons.Farsight; g.alt = ''; return g; };
+  const kills = (e) => bar({ n: Math.min(e.n, e.need), of: e.need });
+  function entryRow(e, i) {   // on the page of a room or a boss
+    const r = el('button', 'row wish'), t = el('span', '', e.name); r.style.setProperty('--c', 'var(--goal)');
+    t.append(el('small', '', [i.prey && `${preyAt(e, i)} here`, e.fills && `Also fills ${e.fills.join(', ')}`, e.how].filter(Boolean).join('. '))); r.append(entryIcon(e), t, kills(e)); r.onclick = () => openJournal(e.name); return r;
+  }
+  function entryCard(e) {
+    const d = el('details', 'entry'), s = el('summary'), t = el('span', '', e.name), at = e.spots.map(([n, k]) => [D.items.find((i) => i.n === n), k]), [best, many] = at[0] || [];
+    const line = e.full ? '' : best ? [best.area, best.c === 'reach' || best.c === 'tricky' ? steps(best) : said(best), best.prey && `${many} there`].filter(Boolean).join(', ') : e.how ? 'Anywhere' : e.later ? 'Comes in Act 3' : 'Not out there now';
+    if (line) t.append(el('small', '', line)); if (e.optional) t.append(el('small', '', 'Not needed for the full journal'));
+    s.append(entryIcon(e), t, kills(e)); d.append(s); d.dataset.n = e.name;
+    if (e.how) d.append(el('p', 'note', e.how));
+    if (e.by) d.append(el('p', 'note', `Beating ${e.by.join(' or ')} fills this one too.`));
+    if (e.fills) d.append(el('p', 'note', `Once full, it also fills ${e.fills.join(', ')}.`));
+    for (const [i, k] of at) {
+      const b = el('button', `part c-${i.c}`), w = el('span', '', i.item), m = el('small'); m.append(el('i', 'g'), [i.area, said(i), steps(i), i.prey && `${k} there`].filter(Boolean).join(', ')); w.append(m);
+      b.append(w); b.onclick = () => closeJournal(i); d.append(b);
+    }
+    if (e.more) d.append(el('p', 'note', `And ${plural(e.more, 'more room')}.`));
+    if (!at.length && !e.full && !e.how) d.append(el('p', 'note', e.later ? 'None of its places has it before Act 3.' : 'The places it is known from are cleared, or wait for something the map can\'t see.'));
+    return d;
+  }
+  let jquery = '';
+  function drawJournal(open) {
+    const top = el('header'), back = el('button', 'back to', '\u2039 Map'), hero = el('div', 'hero'), ring = el('b', 'ring', `${Math.floor(100 * fullOnes / due.length)}%`), words = el('div'), find = el('input'), list = el('div', 'entries');
+    back.onclick = () => closeJournal(); ring.style.setProperty('--p', `${100 * fullOnes / due.length}%`);
+    const state = (e) => { const c = e.spots.length && D.items.find((i) => i.n === e.spots[0][0]).c; return e.full ? 3 : c === 'reach' || c === 'tricky' || (!c && e.how) ? 0 : c === 'after' || c === 'accept' || c === 'wish' || c === 'noroute' ? 1 : 2; };
+    const walk = (e) => e.spots.length ? far(D.items.find((i) => i.n === e.spots[0][0])) : 99, now = due.filter((e) => state(e) === 0).length;
+    words.append(el('b', '', `${fullOnes} of ${due.length} entries full`), el('small', '', `${now} more can be worked on now`), el('small', '', 'Nearest to your last bench first')); hero.append(ring, words);
+    find.type = 'search'; find.placeholder = 'Search an enemy or area'; find.setAttribute('aria-label', find.placeholder); find.value = jquery;
+    const fill = () => {
+      const has = (e) => [e.name, ...e.spots.map(([n]) => { const i = D.items.find((o) => o.n === n); return `${i.area} ${i.n}`; })].join(' ').toLowerCase().includes(jquery); list.replaceChildren();
+      ['You can hunt these now', 'Something else comes first', 'Out of reach for now', 'Full'].forEach((title, n) => {
+        const l = D.journal.filter((e) => state(e) === n && has(e)); if (!l.length) return; if (n < 3) l.sort((a, b) => walk(a) - walk(b) || (b.n / b.need) - (a.n / a.need));
+        const g = el('div', 'grid'), box = el('details', `c-${['reach', 'after', 'blocked', 'taken'][n]}`), s = el('summary', 'head'); s.append(el('i', 'g'), `${title} (${l.length})`); box.open = n < 3 || !!jquery; g.append(...l.map(entryCard)); box.append(s, g); list.append(box);
+      });
+      if (!list.children.length) list.append(el('p', 'none', 'No entry matches.'));
+    };
+    find.oninput = () => { jquery = find.value.trim().toLowerCase(); fill(); }; fill();
+    top.append(back, el('h1', '', 'Hunter\'s Journal')); jbox.replaceChildren(top, hero, find, list, fix);
+    if (open) { const c = [...jbox.querySelectorAll('.entry')].find((d) => d.dataset.n === open); if (c) { c.parentElement.parentElement.open = c.open = true; c.scrollIntoView({ block: 'center' }); c.firstChild.focus({ preventScroll: true }); } }
+  }
+  const onJournal = () => hosted ? /\/hunters-journal\/?$/.test(location.pathname) : location.hash === '#journal';
+  function turn(open) {   // shows the page the address names
+    const on = onJournal(); document.body.classList.toggle('journaling', on); jbox.hidden = !on; document.title = on ? 'Hunter\'s Journal' : 'Pharloom route map';
+    if (on) { jquery = ''; drawJournal(open); } else { jbox.replaceChildren(); detail(); map.invalidateSize(); }
+  }
+  const openJournal = (name) => { history.pushState(null, '', hosted ? '/hunters-journal' : '#journal'); turn(name); };
+  const closeJournal = (i) => { history.pushState(null, '', hosted ? '/' : '#'); turn(); if (i) pick(i); else $('#hj').focus({ preventScroll: true }); };
+  addEventListener('popstate', () => { if (onJournal() === jbox.hidden) turn(); });
+  { const b = $('#hj'), g = el('img'); g.src = D.icons.Farsight; g.alt = ''; b.append(g, el('span', '', 'Journal')); b.title = `Hunter's Journal, ${fullOnes} of ${due.length}`; b.setAttribute('aria-label', `Hunter's Journal, ${fullOnes} of ${due.length} entries full`);
+    b.onclick = (v) => { if (v.ctrlKey || v.metaKey || v.shiftKey) return; v.preventDefault(); openJournal(); }; if (!hosted) b.href = '#journal'; }
+
   const unfolded = new Set();   // the parts of the percentage the player has opened
   function completion(box) {   // the percentage, what makes it up, and under each part what is left of it
     const s = D.save, { rows: parts, sea, more } = D.done, top = el('div', 'hero'), ring = el('b', 'ring', `${s.pct}%`), words = el('div'), full = 100 + sea.of, points = (n) => `${n} point${n === 1 ? '' : 's'}`;
     ring.style.setProperty('--p', `${Math.min(100, s.pct)}%`);
     words.append(el('b', '', s.pct >= full ? 'Everything done' : s.pct >= 100 ? `${points(full - s.pct)} to the full ${full}%` : `${points(100 - s.pct)} to 100%`), el('small', '', `Act ${s.act}, ${s.played} hour${s.played === 1 ? '' : 's'} played`), el('small', '', `Last bench: ${bench.name}`));
-    top.append(ring, words); box.append(top);
+    top.append(ring, words); box.append(top); trips(box);
     const line = (p, note, inner) => {   // one part: a bar with a segment for each point, and a fold if there is something to list
       const head = el(inner ? 'summary' : 'div', `score${p.n >= p.of ? ' full' : ''}`), img = el('img'), t = el('span'), b = el('i', p.of > 10 ? '' : 'cut'), name = el('span', '', p.name); img.src = D.icons[p.icon]; img.alt = '';
       b.style.setProperty('--p', `${100 * (p.n + (p.part || 0) / (p.per || 1)) / p.of}%`); b.style.setProperty('--n', p.of);
@@ -580,7 +661,7 @@
   const key = (stroke, dash, w, t) => `<span><svg><line x1="2" y1="6" x2="32" y2="6" stroke="${stroke}" stroke-width="${w}" stroke-dasharray="${dash}" stroke-linecap="round"/></svg>${t}</span>`;
   $('#legend').innerHTML = '<span><b class="step" style="--l:var(--route);min-width:20px;padding:0;height:20px;font-size:11px;line-height:16px">1</b>Exit or item, placed from the game\'s files</span><span><b class="step guess" style="min-width:20px;padding:0;height:20px;font-size:11px;line-height:16px">1</b>Place not exact</span>'
     + key('#ff5c5c', '8 8', 4, 'Way through a room: follows its shape on the map, not the jumps') + key('#5fe0e6', '2 9', 3, 'Ride') + key('#d8d8d8', '2 9', 2.5, 'Guess');
-  addEventListener('keydown', (e) => { if (e.key === 'Escape' && (picked || wish || who)) picked && wish ? pick(null) : show(null, null, true, picked || wish ? who : null); if (e.key === '/' && e.target !== $('#q') && e.target !== say) { e.preventDefault(); $('#q').focus(); } });
+  addEventListener('keydown', (e) => { if (!jbox.hidden) { if (e.key === 'Escape') closeJournal(); return; } if (e.key === 'Escape' && (picked || wish || who)) picked && wish ? pick(null) : show(null, null, true, picked || wish ? who : null); if (e.key === '/' && e.target !== $('#q') && e.target !== say) { e.preventDefault(); $('#q').focus(); } });
 
   // Filters outlast a reload: only the chips the player has flipped are kept, so a new kind still starts at its default.
   const filters = [...document.querySelectorAll('#more .chip')];
@@ -592,10 +673,11 @@
   for (const b of filters) b.addEventListener('click', () => keep(b.dataset.key, b.getAttribute('aria-pressed') === 'true'));
   if (Object.hasOwn(TABS, kept.tab)) tab = kept.tab;
   drawPins(); rows(); count();
-  const [want, part] = decodeURIComponent(location.hash.slice(1)).toLowerCase().split('|'), named = (l, k, n) => n && l.find((o) => o[k].toLowerCase() === n);
+  const [want, part] = decodeURIComponent(onJournal() ? '' : location.hash.slice(1)).toLowerCase().split('|'), named = (l, k, n) => n && l.find((o) => o[k].toLowerCase() === n);
   const person = want?.startsWith('who:') && named(people, 'name', want.slice(4));
   const asked = !want ? null : named(D.wishes, 'name', want.replace(/^wish:/, '')), item = !want || /^(wish|who):/.test(want) ? null : named(D.items, 'n', want) || (!asked && D.items.find((i) => i.c !== 'taken' && (i.n + ' ' + i.scene).toLowerCase().includes(want)));
   if (person) show(null, null, true, person); else if (item) pick(item); else if (asked) show(asked, named(asked.all.filter((i) => !i.bare), 'n', part) || null);
+  if (onJournal()) turn();
   // A reload, by hand or for a newer map, keeps the view; a link opened afresh still goes to what it names.
   const VIEW = 'ssmap-view';
   if (performance.getEntriesByType('navigation')[0]?.type === 'reload') try { const [lat, lng, zoom] = JSON.parse(sessionStorage.getItem(VIEW)); map.setView([lat, lng], zoom, { animate: false }); } catch { /* nothing kept */ }
@@ -610,5 +692,5 @@
     };
     check(); setInterval(check, 30000); document.addEventListener('visibilitychange', check);
   }
-  globalThis.SSMAP = { D, people, keeperOf, maskOf, map, pick, show, inside, badges: () => badges, items: D.items, fit };
+  globalThis.SSMAP = { openJournal, closeJournal, D, people, keeperOf, maskOf, map, pick, show, inside, badges: () => badges, items: D.items, fit };
 })();

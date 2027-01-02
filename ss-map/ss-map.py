@@ -12,8 +12,46 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 spec = importlib.util.spec_from_file_location("sscheck", f"{HERE}/../ss-check.py"); C = importlib.util.module_from_spec(spec); spec.loader.exec_module(C)
 DATA = os.environ["SSMAP_DATA"]                              # art, room outlines and js traced from the game: built by package.nix, never committed
 GEO = json.load(gzip.open(f"{DATA}/geo.json.gz"))
-C.start_at({r for r, s in GEO["rooms"].items() if s == C.P["respawnScene"]})
 G, P = C.G, C.P
+BOOK = json.load(open(f"{HERE}/../logic/journal.json"))      # the Hunter's Journal: ss-journal.py
+HUNT = {}                                                    # "Hunt: a room" -> [(entry, how many of it are there now)], for the entries not full yet
+# Entries a fight doesn't fill. From the game's MaggotRegion, RangeAttacker and Saltspore.
+HOW_TO = {"Maggots": "Set off an explosion or lightning in water with maggots in it, in any area: each one counts as several.",
+          **dict.fromkeys(("Sand Centipede", "Centipede Trap"), "Your needle doesn't count: it takes an explosion, or a tool that shreds, while it is out of the ground."), "Saltspore": "Counts when you set it off.", "Void Tendrils": "Look at them, in the Abyss."}
+
+
+def book():
+    """Adds to each entry: n (kills had), full, by (the fights that would fill it too), later (every place of it waits for Act 3). Fills HUNT, and makes each of its rooms a place to go to."""
+    box, rooms = {k.lower(): (k, v) for k, v in GEO["boxes"].items()}, collections.defaultdict(list)
+    for r, s in GEO["rooms"].items():
+        if s and not r.startswith(("fast-travel/", "wish-menus/", "flea-caravan/")): rooms[s.lower()].append(r)
+    bosses = {n.removeprefix("Boss: "): n for n in C.CHECKS if n.startswith("Boss: ")}
+    for e in BOOK: e["n"] = C.KILLS.get(e["id"], 0); e["full"] = e["n"] >= e["need"]; e["by"] = []
+    byid = {e["id"]: e for e in BOOK}
+    for e in BOOK:
+        if not e["full"]:
+            for o in e.get("with", ()): byid[o]["by"].append(e["id"])
+    now, names = collections.defaultdict(list), {}
+    for e in BOOK:
+        if e["full"]: continue
+        b = bosses.get(e["name"]); e["boss"] = b if b and not C.taken(b) else None
+        if e["boss"]: continue                               # the logic knows the fight itself: better than its room
+        here = {s: k for s, l in e["rooms"].items() if (k := sum(n for n, on in l if all(map(C.cond, on))))}
+        e["later"] = not here and C.ACT < 3 and any(all(C.cond(c) or c == "flag:blackThreadWorld" for c in on) for l in e["rooms"].values() for _, on in l)
+        if e["id"] != "Maggots":
+            for s, k in here.items(): now[s].append((e["id"], k))
+    for s, l in now.items():
+        rs, (scene, b) = rooms.get(s, []), box.get(s, (None, None))
+        name = f"{G['rooms'][rs[0]]} ({GEO['rooms'][rs[0]]})" if rs else (scene or s).replace("_", " ").title()
+        n = f"Hunt: {name}"; HUNT[n] = l; scene = scene or (rs and GEO["rooms"][rs[0]]) or s
+        C.CHECKS[n] = [(node, [[]], "") for r in rs for node in C.NODES.get(r, ())] or [(scene + C.SEA, [[]], "")]
+        door = next((p for r in rs for k, p in GEO["ports"].items() if k.split("@")[0] == r and p[2] is not None), None)
+        GEO["loc"][n] = [scene, round(b[0] + b[2] / 2, 1), round(b[1] + b[3] / 2, 1), "room"] if b else [scene, *door[2:4], "door"] if door else None
+        if not GEO["loc"][n]: del GEO["loc"][n]; G["locations"][n] = {"scene": scene}
+
+
+book()
+C.start_at({r for r, s in GEO["rooms"].items() if s == C.P["respawnScene"]})
 C.SCENE.update({r: s for r, s in GEO["rooms"].items() if s}); C.still_shut()
 
 KINDS = [  # kind, icon (file in art/pins), shown at first, name pattern
@@ -27,8 +65,9 @@ KINDS = [  # kind, icon (file in art/pins), shown at first, name pattern
  ("Silk Skill", "Skills", 0, "^(Silkspear|Thread Storm|Sharpdart|Rune Rage|Cross Stitch|Pale Nails)$"),
  ("Key", "Keys", 0, r"\bKey\b(?!.*Mask Shard)"), ("Boss", "First Time Kill", 0, r"^Boss: "), ("Lost Flea", "Fleas", 0, r"^(?!.*(?i:bounty|bonus|rosaries)).*Flea\b(?! (Caravan|Brew))"),
  ("Tool", "Red Tools", 0, "^(%s)$" % "|".join(map(re.escape, C.TOOL))), ("Craftmetal", "Craftmetal", 0, r"Craftmetal"), ("Relic", "Relic", 0, r"^Relic: "),
- ("Old Heart", "Hunter Heart", 0, r"^(Hunter's|Pollen|Encrusted|Conjoined) Heart$")]
-kind_of = lambda n: next((k for k in KINDS if re.search(k[3], n)), None)
+ ("Old Heart", "Hunter Heart", 0, r"^(Hunter's|Pollen|Encrusted|Conjoined) Heart$"), ("Hunt", "Farsight", 0, r"^Hunt: ")]
+kind_of = lambda n: KINDS[-1] if n in HUNT else next(  # rooms are named after what lies in them: "... Mask Shard"
+    (k for k in KINDS if re.search(k[3], n)), None)
 MENUS = ("fast-travel/", "wish-menus/")
 title = lambda slug: re.sub(r"\b(And|Of|The|To)\b", lambda m: m[1].lower(), slug.replace("-s-", "'s-").replace("-", " ").title()).replace("'S", "'s")
 GENERIC = ("Silk Heart", "Mask Shard", "Spool Fragment", "Memory Locket", "Pale Oil", "Craftmetal")
@@ -292,6 +331,96 @@ def descriptions():
     except (subprocess.CalledProcessError, OSError, ValueError) as e: print(f"no item descriptions: {e}", file=sys.stderr); return {}
 
 
+def hunt(n):
+    """A room with enemies the journal still asks for, as an item of the map."""
+    l, node0 = GEO["loc"].get(n), C.CHECKS[n][0][0]; bay = C.sea(n)
+    it = {"n": n, "k": "Hunt", "at": l and l[1:], "scene": l[0] if l else G["locations"][n]["scene"], "area": "Pharloom Bay" if bay else area(node0), "req": "", "asks": None, "sure": True, "tip": None, "item": n.removeprefix("Hunt: "),
+          "wiki": None, "desc": None, "shop": None, "prey": [[NAME[e], k] for e, k in HUNT[n]]}
+    if bay: return it | ({"v": C.NOROUTE, "c": "noroute"} if C.g("bayIntroSequenceCompleted") else {"v": "BLOCKED: needs the way to Pharloom Bay", "c": "blocked"})
+    v, node, st, w = C.verdict(lambda w: w.checks[n])
+    it |= {"v": v, "c": {"REACH": "reach", "TRICK": "tricky", "AFTER": "after", "BLOCK": "blocked"}[v[:5]]}
+    return it | ({"route": route(n, v, node, st, w)} if node else {})
+
+
+NAME = {e["id"]: e["name"] for e in BOOK}
+
+
+def journal(its):
+    """Every entry as the journal lists them: {name, n, need, full, spots: [item, how many there], ...}, the best place first."""
+    by = {i["n"]: i for i in its}; spots = collections.defaultdict(list)
+    for n, l in HUNT.items():
+        for e, k in l: spots[e].append([n, k])
+    rank = lambda s: (EASY.index(by[s[0]]["c"]), steps(by[s[0]]) / min(1, s[1] / 4))      # a room with one of them has to be come back to
+    return [{"id": e["id"], "name": e["name"], "n": e["n"], "need": e["need"], "full": e["full"], "icon": os.path.exists(f"{ART}/journal/{e['id']}.webp")} | ({"optional": True} if e.get("optional") else {})
+            | {k: v for k, v in (("by", [NAME[b] for b in e["by"]]), ("fills", [NAME[o] for o in e.get("with", ()) if not FULL[o]]), ("how", HOW_TO.get(e["id"])), ("later", e.get("later"))) if v and not e["full"]}
+            | {"spots": [] if e["full"] else [[e["boss"], 1]] if e["boss"] in by else sorted(spots[e["id"]], key=rank)} for e in BOOK]
+
+
+EASY = ("reach", "tricky", "wish", "accept", "after", "noroute", "blocked", "taken")
+FULL = {e["id"]: e["full"] for e in BOOK}
+steps = lambda i: sum(len(l["steps"]) for l in (i.get("route") or {"legs": []})["legs"])
+
+
+def suggest(its, done, most=3):
+    """Where to go next: the areas where one trip from the last bench gets the most done for the rooms it crosses.
+
+    What a stop is worth, in points of the percentage times 4: a whole entry of the journal 1, by how much of it one visit gives.
+    The cost is every room on the way to all its stops, each once. An area with things that have to wait is marked down, as it
+    has to be come back to, and what the same rooms hold for other areas is taken along.
+    ponytail: made-up weights, and it knows rooms, not how hard a fight is: change the numbers here if it sends Noah the wrong way."""
+    by, worth = {i["n"]: i for i in its}, {}
+    rows = {r["name"]: r for r in done["rows"]}
+    for name, _, _, _, per in SCORE:                         # more places than points left (a ware that may have been bought): each is worth less
+        r = rows[name]; each = 4 / per
+        for n in r["left"]: worth[n] = each * min(1, (r["of"] - r["n"] - r.get("part", 0) / per) * per / len(r["left"]))
+    for i in its:
+        if i["n"].startswith("Accept: "): worth[i["n"]] = .5
+        elif i["n"].startswith("Hand in: "): worth[i["n"]] = 2
+        elif i["k"] in ("Lost Flea", "Memory Locket", "Relic", "Old Heart", "Crest upgrade"): worth[i["n"]] = 1
+    for w in C.WISHES:
+        if w["state"] == "open" and w["n"] < w["of"]:
+            for p in w["parts"]: worth[p["n"]] = worth.get(p["n"], 0) + 2 / w["of"]
+    prey = {n: [(e, k) for e, k in l if e not in HOW_TO and not ENTRY[e].get("optional")] for n, l in HUNT.items()}
+    prey |= {e["boss"]: [(e["id"], 1)] + [(o, ENTRY[o]["need"]) for o in e.get("with", ()) if not FULL[o]] for e in BOOK if e.get("boss") and not e.get("optional")}
+    poor = lambda i: i["shop"] and i["shop"]["price"] > P.get("geo", 0)
+    can = [i for i in its if i["c"] in ("reach", "tricky") and i.get("route") and not poor(i) and (worth.get(i["n"]) or prey.get(i["n"]))]
+    wait = [i for i in its if worth.get(i["n"]) and i["c"] != "taken" and (i["c"] in ("after", "blocked") or poor(i))]
+    path = {i["n"]: {s["scene"] for l in i["route"]["legs"] for s in l["steps"] if s["scene"] and not s.get("elsewhere")} for i in can}
+    left, used, out = {e["id"]: e["need"] - e["n"] for e in BOOK}, set(), []
+
+    def trip(a):
+        """(score, stops, rooms, {entry: kills}) of a trip to area a, with the best stop for its cost taken first."""
+        stops, rooms, got, value, own = [], set(), collections.Counter(), 0, 0
+        def gain(i):                                         # under a quarter of an entry isn't worth a stop: that one is left to a better room
+            return worth.get(i["n"], 0) * (.8 if i["c"] == "tricky" else 1) + sum(min(k, left[e] - got[e]) / left[e] for e, k in prey.get(i["n"], ()) if left[e] > got[e] and k * 4 >= left[e])
+        todo = [i for i in can if i["n"] not in used]
+        while True:
+            best = max(((g / (len(path[i["n"]] - rooms) + 1), -steps(i), i["n"], g) for i in todo if (i["area"] == a or (stops and path[i["n"]] <= rooms)) and (g := gain(i)) >= .2), default=None)
+            # the way there is paid by the whole trip: only once under way does a stop have to be worth its detour
+            if not best or (stops and best[3] / (len(path[best[2]] - rooms) or .5) < .15): break
+            i = by[best[2]]; stops.append(i); todo.remove(i); rooms |= path[i["n"]]; value += best[3]; own += best[3] * (i["area"] == a)
+            for e, k in prey.get(i["n"], ()): got[e] += k
+        if own < value / 2 or not stops: return None         # mostly about what is on the way: that area's own trip says it better
+        for i in [i for i in stops if not worth.get(i["n"])]:      # a hunt the later stops made needless
+            if all(left[e] <= 0 or got[e] - k >= left[e] for e, k in prey[i["n"]]): stops.remove(i); got.subtract(dict(prey[i["n"]]))
+        later = [i for i in wait if i["area"] == a]; lost = sum(worth[i["n"]] for i in later)
+        return value / (len(rooms) + 3) * (value / (value + lost)) ** .5, stops, rooms, got, later
+
+    while len(out) < most:
+        best = max(((t[0], a, t) for a in sorted({i["area"] for i in can if i["n"] not in used}) if (t := trip(a))), key=lambda t: t[:2], default=None)
+        if not best: break
+        _, a, (_, stops, rooms, got, later) = best
+        out.append({"area": a, "rooms": len(rooms),
+                    "entries": [NAME[e] for e, k in got.items() if 0 < left[e] <= k], "later": [i["n"] for i in later],
+                    "stops": [{"n": i["n"], "by": i["area"] != a, "prey": [[NAME[e], min(k, left[e]), left[e]] for e, k in prey.get(i["n"], ()) if k >= left[e] / 4 > 0]} for i in sorted(stops, key=steps)]})
+        used |= {i["n"] for i in stops}
+        for e, k in got.items(): left[e] = max(0, left[e] - k)
+    return out
+
+
+ENTRY = {e["id"]: e for e in BOOK}
+
+
 def items():
     out, text = [], descriptions()
     for n, l in GEO["loc"].items():                         # the checker's file has a scene for 356 locations, this one for all that are placed
@@ -302,6 +431,7 @@ def items():
     G["locations"]["Flea: Memorium - Huge Flea"]["flag"] = "tamedGiantFlea"
     ends = {f"{k}: {w['name']}": w for w in C.WISHES for k, on in (("Accept", w["state"] == "offered"), ("Hand in", w["state"] == "open" and w["n"] == w["of"] > 0 and (w["hand"] or w["giver"]))) if on}
     for n in sorted(C.CHECKS):
+        if n in HUNT: out.append(hunt(n)); continue
         k, on = kind_of(n), PART.get(n, [])
         if n.startswith(("Accept: ", "Hand in: ")) and n not in ends: continue
         w, p = next((x for x in on if x[0]["state"] == "open"), on[0] if on else (None, None))      # the wish that decides, if more than one asks for it
@@ -373,7 +503,8 @@ def completion(its):
         rows.append({"name": name, "icon": icon, "n": n, "of": of, "left": list(left.values()) if n < of else []} | ({"part": parts[kind], "per": per} if per > 1 else {}))
     sea = [(n, t in C.TOOLS) for n, t in SEA_TOOLS.items()] + [(n, c in C.CRESTS) for n, c in SEA_CRESTS.items()]
     every = lambda kind: [C.taken(n) for n in C.CHECKS if (k := kind_of(n)) and k[0] == kind]
-    more = [("Wishes finished", "Wish", sum(w["state"] == "done" for w in C.WISHES), sum(w["state"] != "gone" for w in C.WISHES)), ("Lost Fleas", "Fleas", C.FLEAS, 30),
+    due = [e for e in BOOK if not e.get("optional")]
+    more = [("Hunter's Journal", "Farsight", sum(e["full"] for e in due), len(due)), ("Wishes finished", "Wish", sum(w["state"] == "done" for w in C.WISHES), sum(w["state"] != "gone" for w in C.WISHES)), ("Lost Fleas", "Fleas", C.FLEAS, 30),
             *((name, icon, sum(map(bool, t)), len(t)) for name, icon, t in (("Memory Lockets", "Memory Lockets", every("Memory Locket")), ("Relics", "Relic", every("Relic"))))]
     return {"rows": rows, "sea": {"name": "Sea of Sorrow", "icon": "Maps", "n": sum(h for _, h in sea), "of": len(sea), "names": [n for n, h in sea if not h]}, "more": [dict(zip(("name", "icon", "n", "of"), m)) for m in more]}
 
@@ -417,13 +548,17 @@ def data():
         b = s and GEO["boxes"].get(s)
         if b and not r.startswith(MENUS + ("flea-caravan/",)): labels[area(r)].append((b[0] + b[2] / 2, b[1] + b[3] / 2))
     mid = lambda v: sorted(v)[len(v) // 2]
+    done = completion(its); plan, log = suggest(its, done), journal(its)
+    near = {s["n"] for t in plan for s in t["stops"]} | {n for e in log for n, _ in e["spots"][:3]}
+    for e in log: e["more"], e["spots"] = len([0 for n, _ in e["spots"] if n not in near]), [x for x in e["spots"] if x[0] in near]
+    its = [i for i in its if i["k"] != "Hunt" or i["n"] in near]      # a room that is nobody's best place to hunt is only noise, and a route takes 10 kB
     used = {s["scene"].lower() for i in its for l in i.get("route", {}).get("legs", []) for s in l["steps"] if s.get("scene")}
     bench = GEO["benches"].get(P["respawnScene"].lower())
     return {"save": {"act": C.ACT, "pct": round(first("completionPercentage", 0)), "played": round(first("playTime", 0) / 3600),
                      "rosaries": first("geo", 0), "missing": C.MISSING, "bench": {"scene": P["respawnScene"], "at": bench, "name": next((G["rooms"][r] for r, s in GEO["rooms"].items() if s == P["respawnScene"]), P["respawnScene"])}},
             "game": {"act": C.ACT, "mapped": P.get("scenesMapped") or [], "mappedRead": True, "visited": P["scenesVisited"], "quill": bool(P.get("hasQuill")), "mapAll": bool(P.get("mapAllRooms")), "maps": maps,
                      "pd": {k: v for k, v in P.items() if k in VARS and k not in ("CurrentCrestID", "MazeEntranceScene")}},
-            "caravan": caravan(), "done": completion(its), "wishes": wishes(), "vendors": vendors(its), "kinds": [(k[0], NEW_WISH if LOG and k is KINDS[0] else k[1], k[2]) for k in KINDS], "items": its, "labels": {a: [mid([p[0] for p in v]), mid([p[1] for p in v])] for a, v in labels.items() if len(v) > 2},
+            "caravan": caravan(), "done": done, "next": plan, "journal": log, "wishes": wishes(), "vendors": vendors(its), "kinds": [(k[0], NEW_WISH if LOG and k is KINDS[0] else k[1], k[2]) for k in KINDS], "items": its, "labels": {a: [mid([p[0] for p in v]), mid([p[1] for p in v])] for a, v in labels.items() if len(v) > 2},
             "pins": [p for p in GEO["pins"] if p[0] in ("bench", "bellway", "ventrica")], "boxes": {k: v for k, v in GEO["boxes"].items() if k.lower() in used},
             "masks": {k: v for k, v in GEO["masks"].items() if k in used}}
 
@@ -447,6 +582,7 @@ if __name__ == "__main__":
         x = stack.pop()
         if isinstance(x, dict): names |= {x["i"]} if "i" in x and "n" in x and isinstance(x["i"], str) else set(); stack += x.values()
         elif isinstance(x, list): stack += x
+    D["icons"] |= {f"journal:{e['name']}": "data:image/webp;base64," + b64(f"{ART}/journal/{e['id']}.webp") for e in D["journal"] if e["icon"]}
     D["moves"] = {n: "data:image/webp;base64," + b64(f) for n in names if os.path.exists(f := f"{ART}/moves/{slug(n.replace(':', ''))}.webp")}
     D["traders"] = {}                                        # the game's own art if ss-traders.py has cut it, else the small figures from the build
     for v in {i["shop"]["by"] for i in D["items"] if i["shop"]}:
@@ -454,6 +590,11 @@ if __name__ == "__main__":
         if f: D["traders"][v] = "data:image/webp;base64," + b64(f)
     D["givers"] = {g: "data:image/webp;base64," + b64(f) for g in {w["giver"] for w in D["wishes"]} if g for f in glob.glob(f"{ART}/traders/*.webp") if os.path.basename(f)[:-5] in slug(g)}
     D["sheet"] = "data:image/webp;base64," + b64(f"{art}/pieces-hd.webp")
+    D["uses"], seen = [], {}                                 # the same few tables of ways stand in hundreds of steps: each once, and its number there
+    for st in (st for i in D["items"] for l in i.get("route", {}).get("legs", []) for st in l["steps"] if st.get("uses")):
+        for u in st["uses"]:
+            if id(u) not in seen: seen[id(u)] = len(D["uses"]); D["uses"].append(u)
+        st["uses"] = [seen[id(u)] for u in st["uses"]]
     js = "\n".join([txt(f"{HERE}/vendor/leaflet.js")] + [txt(f"{DATA}/js/{f}.js") for f in ("map", "graph", "rooms")])
     page = txt(f"{HERE}/page.html")
     for k, v in {"ICON": "data:image/png;base64," + b64(f"{HERE}/icon.png"), "/*CSS*/": txt(f"{HERE}/vendor/leaflet.css") + txt(f"{HERE}/page.css").replace("CINZEL", "data:font/woff2;base64," + b64(f"{HERE}/vendor/cinzel.woff2")),

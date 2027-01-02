@@ -16,7 +16,7 @@
 <body>
 <div id="map"></div>
 <section id="list" class="panel">
-  <header><h1>Pharloom</h1><button id="fold" aria-label="Show or hide the list"></button><button id="dock"></button><button id="tuck" aria-label="Tuck the list into the corner"></button></header>
+  <header><a id="hj" class="chip" href="/hunters-journal"></a><h1>Pharloom</h1><button id="fold" aria-label="Show or hide the list"></button><button id="dock"></button><button id="tuck" aria-label="Tuck the list into the corner"></button></header>
   <div id="tabs" role="group" aria-label="List"><button data-tab="items"></button><button data-tab="wishes"></button><button data-tab="people"></button><button data-tab="done"></button></div>
   <input id="q" type="search" placeholder="Search an item, boss, wish, person or area" autocomplete="off">
   <div id="mine" class="chips" role="group" aria-label="Your wishes"></div>
@@ -34,6 +34,7 @@
     <div id="verdicts" class="chips" role="group" aria-label="Status"></div><div id="kinds" class="chips" role="group" aria-label="Items"></div><div id="layers" class="chips" role="group" aria-label="Layers"></div>
 </details>
 <div id="legend"></div>
+<main id="journal" hidden></main>
 <script>/*VENDOR*/</script>
 <script>/*DATA*/</script>
 <script>/*APP*/</script>

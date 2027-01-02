@@ -86,7 +86,7 @@ def completion(pg, b):
     ok("completion: out of the list's head", "%" not in pg.inner_text("#list header")); pg.click("#tabs [data-tab=done]"); text = pg.inner_text("#rows"); d = pg.evaluate("SSMAP.D.done")
     ok("completion: percentage, act and bench", all(x in text for x in (f"{pg.evaluate('SSMAP.D.save.pct')}%", "Act 2", "Last bench: ")) and not any(x in text for x in ("undefined", "null", "NaN")), text[:120])
     ok("completion: every part with its tally", all(f"{r['n']} of {r['of']}" in text and r["name"] in text for r in [*d["rows"], d["sea"], *d["more"]])); ok("completion: pictures load", pg.evaluate("[...document.querySelectorAll('.score img')].every((i) => i.naturalWidth)"))
-    pg.click("summary.score:has-text('Masks')"); r = pg.locator("#rows details[open] .row"); n = r.count(); ok("completion: a part unfolds to what is left", n == len(next(x for x in d["rows"] if x["name"] == "Masks")["left"]) > 0, n)
+    pg.click("summary.score:has-text('Masks')"); r = pg.locator("#rows details[open]:not(.trip) .row"); n = r.count(); ok("completion: a part unfolds to what is left", n == len(next(x for x in d["rows"] if x["name"] == "Masks")["left"]) > 0, n)
     name = r.first.get_attribute("data-n"); r.first.click(); ok("completion: one of them opens its page", pg.inner_text("#detail h2") == name, name); pg.screenshot(path=f"{out}/ui-completion.png")
     pg.keyboard.press("Escape"); ok("completion: closing keeps the fold and the keyboard's place", r.count() == n and pg.evaluate("document.activeElement.dataset.n") == name)
     for vw, vh in ((951, 587), (1061, 447), (390, 844)):
@@ -202,7 +202,27 @@ def dock(pg, b):
         pg.reload(); pg.wait_for_timeout(1500); ok(f"dock {w}x{h}: remembered", sidebar(w, h)); pg.click("#dock"); pg.wait_for_timeout(400); ok(f"dock {w}x{h}: and back to the sheet", box()[2] == w)
 
 
-PARTS = {f.__name__: f for f in (filters, wishes, wish_log, completion, places, people, dock, feedback, reload, phone)}
+def journal(pg, b):
+    pg.click("#tabs [data-tab=done]"); n = pg.evaluate("SSMAP.D.next.length"); ok("next: one to three, the first open", 1 <= n <= 3 and pg.locator(".trip").count() == n and pg.locator(".trip[open]").count() == 1, n)
+    row = pg.locator(".trip[open] .row").first; name = row.get_attribute("data-n"); row.click(); ok("next: a stop opens with its route", pg.inner_text("#detail h2") == name and pg.locator(".step").count() > 0, name); pg.evaluate("SSMAP.show(null, null)")
+    pg.click(".trip[open] > summary"); pg.click("#tabs [data-tab=items]"); pg.click("#tabs [data-tab=done]"); ok("next: one folded stays folded", pg.locator(".trip[open]").count() == 0)
+    ok("hunts don't show on the map by themselves", pg.evaluate("[...document.querySelectorAll('.pin')].every((p) => !p.item || p.item.k !== 'Hunt')"))
+    pg.click("#hj"); due = pg.evaluate("SSMAP.D.journal.filter((e) => !e.optional).length"); ok("journal: opens over the map", pg.locator("#journal").is_visible() and not pg.locator("#list").is_visible() and f"of {due} entries" in pg.inner_text("#journal .hero"))
+    ok("journal: every entry listed", pg.locator(".entry").count() == pg.evaluate("SSMAP.D.journal.length")); pg.screenshot(path=f"{out}/ui-journal.png")
+    pg.fill("#journal input", "mawling"); ok("journal: search", pg.locator(".entry").count() == 1); pg.click(".entry summary"); place = pg.inner_text(".entry .part span >> nth=0").split("\n")[0]; pg.click(".entry .part >> nth=0")
+    ok("journal: a place leads to the map", not pg.locator("#journal").is_visible() and place in pg.inner_text("#detail h2") and pg.locator(".step").count() > 0, place); ok("the room lists what to hunt", "Mawling" in pg.inner_text("#detail"))
+    pg.click("#detail .row:has-text('Mawling')"); ok("and leads back to the entry, open", pg.locator(".entry[open]").get_attribute("data-n") == "Mawling"); pg.reload(); pg.wait_for_timeout(1000); ok("journal: outlasts a reload", pg.locator("#journal").is_visible())
+    pg.keyboard.press("Escape"); ok("Escape goes back to the map", pg.locator("#list").is_visible() and pg.locator("#journal").is_hidden()); pg.go_back(); pg.wait_for_timeout(300); ok("and the browser's Back to the journal", pg.locator("#journal").is_visible())
+    for w, h in ((1920, 1080), (951, 587), (390, 844), (320, 568), (844, 390)):
+        pg.set_viewport_size({"width": w, "height": h}); pg.wait_for_timeout(200); pg.evaluate("document.querySelectorAll('#journal details').forEach((d) => { d.open = true; })")
+        cut = pg.evaluate("[...document.querySelectorAll('#journal, #journal header, #journal .hero, .entry, .entry > summary, .entry .part')].filter((e) => e.scrollWidth > e.clientWidth + 1).length"); ok(f"journal {w}x{h}: nothing cut off", cut == 0, cut); pg.screenshot(path=f"{out}/ui-journal-{w}.png")
+    pg.keyboard.press("Escape")
+    for w, h in ((1920, 1080), (390, 844), (844, 390)):
+        pg.set_viewport_size({"width": w, "height": h}); pg.wait_for_timeout(300); pg.click("#tabs [data-tab=done]"); pg.evaluate("document.querySelectorAll('.trip').forEach((d) => { d.open = true; })")
+        cut = pg.evaluate("[...document.querySelectorAll('#rows, .trip, .trip > summary, .trip .row, #list header')].filter((e) => e.scrollWidth > e.clientWidth + 1).length"); ok(f"next {w}x{h}: nothing cut off", cut == 0, cut); pg.screenshot(path=f"{out}/ui-next-{w}.png")
+
+
+PARTS = {f.__name__: f for f in (filters, wishes, wish_log, completion, journal, places, people, dock, feedback, reload, phone)}
 if not sys.argv[4:]:
     runs = [subprocess.Popen([sys.executable, *sys.argv, n], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) for n in PARTS]
     with ThreadPoolExecutor(len(runs)) as pool:

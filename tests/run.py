@@ -383,6 +383,43 @@ def completion():
     check("abilities the game doesn't count are left out", not {"Faydown Cloak", "Drifter's Cloak"} & set(got(hasDoubleJump=False, hasBrolly=False)["Abilities"]["left"]), "listed")
 
 
+def hunters_journal():
+    """What the journal says is full, where the rest is hunted, and what else would fill it. Counts and places: logic/journal.json, from the game's files."""
+    kills = lambda **k: {"EnemyJournalKillData": {"list": [{"Name": n.replace("_", " "), "Record": {"Kills": v}} for n, v in k.items()]}}
+    def log(**kw): d = page_data(save(**kw)); return d, {e["name"]: e for e in d["journal"]}, {i["n"]: i for i in d["items"]}
+    d, j, _ = log(**kills(Rock_Roller=3, Bone_Roller=29)); row = next(m for m in d["done"]["more"] if m["name"] == "Hunter's Journal")
+    check("258 entries asked for, none full by one the game doesn't ask for", (row["n"], row["of"], len(j)) == (0, 258, 265), row)
+    check("one kill short is not full, and is hunted somewhere", not j["Mawling"]["full"] and j["Mawling"]["spots"], j["Mawling"])
+    d, j, _ = log(**kills(Bone_Roller=30)); check("full at the game's number, with no places left", j["Mawling"]["full"] and not j["Mawling"]["spots"], j["Mawling"])
+    three = dict(blackThreadWorld=True, hasSuperJump=True); d, j, its = log(**three)
+    check("a fight that fills others says so", "Father of the Flame" in j["Wisp"]["by"] and "Wisp" in j["Father of the Flame"]["fills"], j["Wisp"])
+    check("a boss the logic knows is its place", j["Father of the Flame"]["spots"] == [["Boss: Father of the Flame", 1]], j["Father of the Flame"]["spots"])
+    early = log()[1]; check("only there in Act 3: says so, and not after", early["Cragglite"]["spots"] == [] and early["Plasmified Zango"]["spots"] and not j["Cragglite"].get("later"), early["Cragglite"])
+    crab = log(roofCrabDefeated=True, **three)[1]["Craggler"]["spots"]; check("one that stays dead is gone from its room", j["Craggler"]["spots"] and not crab, (j["Craggler"]["spots"], crab))
+    at = lambda **kw: {i["c"] for i in log(**three | kw)[2].values() if i["k"] == "Hunt" and i["area"] == "Pharloom Bay"}
+    check("the bay: blocked until found, then no route", (at(), at(bayIntroSequenceCompleted=True)) == ({"blocked"}, {"noroute"}), (at(), at(bayIntroSequenceCompleted=True)))
+    check("a room named after a Mask Shard is not one", not any(n.startswith("Hunt: ") for r in d["done"]["rows"] for n in r["left"]), "it is counted")
+    check("every place is an item of the map", all(n in its for e in j.values() for n, _ in e["spots"]), "one is missing")
+
+
+def sound_trips(d):
+    """What breaks a rule every suggestion keeps: one to three, of things that can be had now, none twice."""
+    its, stops = {i["n"]: i for i in d["items"]}, [s["n"] for t in d["next"] for s in t["stops"]]; odd = [n for n in stops if stops.count(n) > 1]
+    odd += [(n, "can't be had") for n in stops if its[n]["c"] not in ("reach", "tricky") or not its[n].get("route")]
+    odd += [(n, "no money for it") for n in stops if its[n]["shop"] and its[n]["shop"]["price"] > d["save"]["rosaries"]]
+    return odd + ([] if len(d["next"]) <= 3 and all(t["stops"] and any(not s["by"] for s in t["stops"]) for t in d["next"]) else [[t["area"] for t in d["next"]]])
+
+
+def where_next():
+    book = json.load(open(f"{ROOT}/logic/journal.json")); full = {"EnemyJournalKillData": {"list": [{"Name": e["id"], "Record": {"Kills": e["need"]}} for e in book]}}
+    trips = lambda **kw: page_data(save(**kw))
+    for name, kw in (("mid Act 2", {}), ("Act 3", dict(blackThreadWorld=True, hasSuperJump=True)), ("rich", dict(geo=5000)), ("journal full", full)):
+        d = trips(**kw); odd = sound_trips(d); check(f"suggestions sound: {name}", d["next"] and not odd, odd or "none")
+    hunts = lambda d: [s["n"] for t in d["next"] for s in t["stops"] if s["n"].startswith("Hunt: ")]
+    check("the journal counts, and only while it has something to fill", hunts(trips()) and not hunts(trips(**full)), (hunts(trips()), hunts(trips(**full))))
+    here, there = (trips(respawnScene=b, blackThreadWorld=True)["next"][0]["area"] for b in ("Bonetown", "Song_Enclave")); check("they follow the last bench", here != there, (here, there))
+
+
 def coverage():
     """The two selftests on one made-up save. The map's asks nothing of the save, so once is enough."""
     text = json.dumps(save())
@@ -398,12 +435,12 @@ def real():
         r = t.result(); check(f"{f}: all it holds is reachable", not r.returncode, (r.stdout + r.stderr)[-600:])
         try: d = m.result(); odd = odd_routes(d)
         except Exception as e: check(f"{f}: draws", False, e); continue
-        check(f"{f}: every route sound", not odd, odd[:5])
+        check(f"{f}: every route sound", not odd, odd[:5]); bad = sound_trips(d); check(f"{f}: suggestions sound", not bad, bad)
         game, ours = d["save"]["pct"], sum(r["n"] for r in [*d["done"]["rows"], d["done"]["sea"]]); check(f"{f}: completion adds up to the game's {game}%", ours == game, ours)
     HERE.log.append((True, f"{len(files)} real saves"))
 
 
-GROUPS = {g.__name__: g for g in (shops, flags, one_way_wall, wrong_side, church, library, flea_caravan, souls, wish_parts, log_icons, wish_states, cursed, sentinel, wish_list, sea, routes, fallen_tower, abyss, last_bench, completion, coverage, real)}
+GROUPS = {g.__name__: g for g in (shops, flags, one_way_wall, wrong_side, church, library, flea_caravan, souls, wish_parts, log_icons, wish_states, cursed, sentinel, wish_list, sea, routes, fallen_tower, abyss, last_bench, completion, hunters_journal, where_next, coverage, real)}
 
 
 def run(group):

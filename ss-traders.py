@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Pictures of the shopkeepers and wish givers, and icons of the abilities and wishes, cut from the installed game's own sprites, for the page. Run once; ss-map.py picks them up.
+"""Pictures of the shopkeepers and wish givers, and icons of the abilities, wishes and journal entries, cut from the installed game's own sprites, for the page. Run once; ss-map.py picks them up.
 
   nix run nixpkgs#uv -- run -q --with UnityPy python -I ss-traders.py <Silksong_Data dir> [out dir]
 
-They go to ~/.local/share/silksong-map/{traders,moves,quests}, never into this repo. Without them the page falls back to the small
+They go to ~/.local/share/silksong-map/{traders,moves,quests,journal}, never into this repo. Without them the page falls back to the small
 figures pharloom-calculator ships, with none of Grindle, Shakra or the wish givers, names the abilities without an icon, and gives all wishes the same one.
 """
 import json, os, sys, warnings
@@ -64,6 +64,21 @@ def moves(game, out):
         im.thumbnail((64, 64), Image.Resampling.LANCZOS)     # shown at 26 px
         im.save(f"{out}/{item.lower().replace(':', '').replace(chr(39), '').replace(' ', '-')}.webp", quality=90, method=6)
     print(len(MOVES), "icons of moves")
+
+
+def journal(game, out):
+    """The Hunter's Journal's icon of each enemy, by the save's name for it."""
+    os.makedirs(out, exist_ok=True); aa = f"{game}/StreamingAssets/aa/StandaloneLinux64"
+    env = UnityPy.load(f"{aa}/dataassets_assets_assets/dataassets/enemyjournal/journalrecords.bundle", *(f"{aa}/atlases_assets_assets/sprites/_atlases/journal_enemy_{b}.spriteatlas.bundle" for b in ("icons", "icons_patch", "images", "images_patch")))
+    cabs, n = {f.name.lower(): f for f in env.assets}, 0
+    for f in list(cabs.values()):
+        for o in list(f.objects.values()):
+            if o.type.name != "MonoBehaviour": continue
+            t = o.read_typetree(); p = t["iconSprite"]; at = cabs.get(f.externals[p["m_FileID"] - 1].path.split("/")[-1].lower()) if p["m_FileID"] else f
+            if not at or p["m_PathID"] not in at.objects: print("no icon:", t["m_Name"]); continue
+            im = at.objects[p["m_PathID"]].read().image.convert("RGBA"); im.thumbnail((72, 72), Image.Resampling.LANCZOS)      # shown at 36 px
+            im.save(f"{out}/{t['m_Name']}.webp", quality=85, method=6); n += 1
+    print(n, "icons of the journal")
 
 
 LOG = [f"dataassets_assets_assets/dataassets/{b}" for b in ("questsystem/quests", "questsystem/mainquests", "questsystem/types", "questsystem/proxies", "collectables/collectableitems",
@@ -146,3 +161,4 @@ if __name__ == "__main__":
         print(vendor, im.size)
     moves(sys.argv[1], os.path.join(os.path.dirname(out.rstrip("/")), "moves"))
     quests(sys.argv[1], os.path.join(os.path.dirname(out.rstrip("/")), "quests"))
+    journal(sys.argv[1], os.path.join(os.path.dirname(out.rstrip("/")), "journal"))

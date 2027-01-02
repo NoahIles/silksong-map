@@ -3,7 +3,11 @@
 An interactive map of Pharloom drawn from your Hollow Knight: Silksong save. It pins everything the game's 100% counts
 that you're still missing, says whether you can get each one now, and draws a numbered route from your last bench.
 
-The output is one self-contained HTML file: no server, nothing fetched when you open it.
+The Completion tab suggests one to three trips: the areas where one visit gets the most done for the rooms it crosses, with what the
+way there passes. They count the Hunter's Journal, which has a page of its own: every entry, its kills, and where to hunt the rest.
+
+The output is one self-contained HTML file: no server, nothing fetched when you open it. If you do serve it, the journal's address is
+`/hunters-journal`: have the server answer that with the same file.
 
 ## Run it
 
@@ -34,12 +38,14 @@ and `jq` on PATH, and uses `openssl` or fetches it).
 | `ss-map/ss-map-build.py` | Build time: places every room, door and location of the logic on the game's map, marked `exact`, `door` or `room` |
 | `logic/ss_graph.json.gz` | The room logic: rooms, connections, events, items and what each needs |
 | `logic/wishes.json` | Every wish: who gives it, what the game wants first, what it asks for and where that is, and for some the steps that get it offered (`first`). Sea of Sorrow's places end in `#sea`: the logic has no rooms there, so they get a pin but no route |
+| `logic/journal.json` | The Hunter's Journal: each entry's kills, its rooms with how many are there and what the save must say for that, and which fights fill other entries |
+| `ss-journal.py` | Rebuilds that from the installed game's files (usage in its docstring) |
 | `ss-build-logic.py` | Rebuilds that graph from the randomizer and the installed game's files (usage in its docstring) |
 | `ss-save.sh` | Decrypts a save to JSON, read only |
 | `ss-check.py` | Checks the logic against the save: REACHABLE, TRICKY (needs precise movement), AFTER x (get x first), ACCEPT FIRST (a wish on offer), BLOCKED. Also a CLI: `./ss-save.sh \| ./ss-check.py Whiteward` |
 | `ss-map/ss-map.py` | Builds the route for each missing item and writes the page |
 | `ss-map/ss-text.py` | Item descriptions, read from your installed game when the page is drawn (`SSMAP_GAME` if it isn't in a Steam library) |
-| `ss-traders.py` | Optional, run once: cuts the pictures of the shopkeepers and wish givers, the ability icons and the quest log's icons from your installed game (usage in its docstring). Without it the page shows smaller shopkeepers, a wish's icon for who gives it, an icon for Grindle and Shakra, abilities by name only, and the same icon for every wish |
+| `ss-traders.py` | Optional, run once: cuts the pictures of the shopkeepers and wish givers, the ability icons, the quest log's icons and the journal's from your installed game (usage in its docstring). Without it the page shows smaller shopkeepers, a wish's icon for who gives it, an icon for Grindle and Shakra, abilities by name only, and the same icon for every wish and every journal entry |
 | `ss-map/page.*` | The page itself, on Leaflet |
 | `ss-improve.py` | Optional: starts the button's session when the page is served, so it works from a phone (setup in its docstring) |
 | `ss-map.sh` | Runs it all: decrypt, draw, publish, open |

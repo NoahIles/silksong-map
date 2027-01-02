@@ -88,6 +88,15 @@ summary { padding: 2px 16px 6px; cursor: pointer; color: var(--dim); font-size: 
 dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margin: 14px 0 6px; padding-top: 12px; border-top: 1px solid var(--line); } dt { color: var(--dim); } dd { margin: 0; }
 .wishing .caravan:not(:hover) { opacity: .5; }
 
+#hj { float: right; margin-top: 2px; color: var(--text); text-decoration: none; } #hj:hover { background: #23262f; } #rows .trip > summary { align-items: flex-start; } .trip > summary .num { flex: none; } .trip > summary > span > span { font: 600 16px/1.3 Cinzel, serif; } .trip > .row { padding-left: 14px; } .score small.warn { color: var(--tricky); } #rows > .note { padding: 0 8px; }
+#journal { position: fixed; inset: 0; z-index: 3000; overflow-y: auto; background: var(--bg); padding: calc(14px + env(safe-area-inset-top)) max(16px, calc(50vw - 560px)) calc(24px + env(safe-area-inset-bottom)); } #journal[hidden] { display: none; }
+.journaling > :not(#journal) { visibility: hidden; } #journal header { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; } #journal .back.to { margin: 0; max-width: none; padding: 8px 13px; }
+#journal > input { display: block; width: 100%; margin: 12px 0; padding: 9px 12px; font-size: 16px; background: #08090c; border: 1px solid var(--line); border-radius: 6px; }
+#journal .head { display: flex; align-items: center; gap: 8px; margin-top: 12px; padding: 8px 2px; color: var(--text); font-size: 15px; font-weight: 600; } .head::-webkit-details-marker { display: none; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 8px; align-items: start; } .entry { --c: var(--goal); border: 1px solid var(--line); border-radius: 8px; background: #0d0e13; min-width: 0; } .c-taken .entry { --c: var(--reach); }
+.entry > summary { display: flex; align-items: center; gap: 10px; min-height: 56px; padding: 8px 10px; color: var(--text); font-size: 15px; } .entry > summary:hover { background: #1f222b; } .entry > summary img { width: 36px; height: 36px; object-fit: contain; flex: none; } .entry > summary > span:not(.count) { flex: 1; min-width: 0; overflow-wrap: anywhere; } .entry > summary small { display: block; color: var(--dim); font-size: 12.5px; }
+.entry > .note { margin: 4px 12px 8px; } .entry .part { padding: 5px 12px; } .entry .part > span { min-width: 0; overflow-wrap: anywhere; } #journal #fix { margin-top: 20px; } #journal #fix > summary, #journal #fix .chips { padding-left: 0; } #journal #say { width: 100%; margin: 2px 0 6px; }
+
 .c-reach { --c: var(--reach); } .c-tricky { --c: var(--tricky); } .c-after { --c: var(--after); } .c-wish { --c: var(--wish); } .c-accept { --c: var(--accept); } .c-noroute { --c: var(--ride); } .c-blocked { --c: var(--blocked); } .c-taken { --c: var(--taken); }
 .g { width: 13px; height: 13px; background: var(--c); flex: none; display: inline-block; }
 .c-reach .g { border-radius: 50%; } .c-tricky .g { clip-path: polygon(50% 0, 100% 100%, 0 100%); }
@@ -143,7 +152,7 @@ dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margi
   #list header { min-height: 42px; } #tabs { margin: 0 6px; gap: 0; } #tabs button { flex: 1 1 auto; padding: 3px 1px 4px; font-size: clamp(10.5px, 3.1vw, 13px); } #detail h3 { margin-top: 10px; } #detail > p { margin: 4px 0; font-size: 13.5px; line-height: 1.35; } #detail h2 { margin-bottom: 4px; } .part { min-height: 40px; padding: 2px 4px; line-height: 1.3; } .part img { width: 24px; height: 24px; }
   #q { margin: 4px 12px; padding: 6px 10px; } .chips { padding: 2px 12px 6px; gap: 4px; } .chip { padding: 2px 8px; font-size: 12.5px; } summary { padding: 2px 12px 4px; font-size: 12.5px; }
   .row { padding: 4px 6px; } .row img { width: 24px; height: 24px; } #legend { display: none !important; }
-  #dock { top: 8px; right: 44px; }
+  #dock { top: 8px; right: 44px; } #hj { margin-top: 0; } #hj span { display: none; }
   .keeper { gap: 12px; padding: 10px 12px; } .keeper > img { width: 64px; height: 64px; } .keeper > img.none { padding: 12px; } .keeper b { font-size: 17px; overflow-wrap: anywhere; } .ware .price { flex-direction: column; align-items: flex-end; gap: 0; } .stock { padding: 0 2px 6px; } .ware > span:nth-child(2) { min-width: 0; overflow-wrap: anywhere; }
 }
 :where(body.sheet) {   /* an upright phone: a sheet with three heights; page.js sets the classes, and --sheet while it is pulled */
@@ -154,7 +163,7 @@ dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margi
   #list header { padding: 20px 16px 2px; touch-action: none; } h1 { font-size: 20px; line-height: 1.3; } #tabs { margin: 0 14px; } #tabs button { min-height: 42px; } #tuck { display: none; } #dock { top: 18px; right: 12px; height: 30px; } #list header { padding-right: 56px; }
   #detail { padding: 24px 14px calc(12px + env(safe-area-inset-bottom)); } #rows { padding-bottom: calc(12px + env(safe-area-inset-bottom)); }
   &:not(.tall) #list #fix:not([open]) { display: none; }
-  .chip, .back { padding: 8px 13px; } .group button { padding: 10px 4px; } .row { padding: 8px; min-height: 48px; } .ware { min-height: 44px; } #detail li { padding: 9px 6px; }
+  .chip, .back { padding: 8px 13px; } #hj { height: 32px; margin: -3px 0; padding: 0 12px; } .group button { padding: 10px 4px; } .row { padding: 8px; min-height: 48px; } .ware { min-height: 44px; } #detail li { padding: 9px 6px; }
   #legend { display: none !important; } .step { min-width: 24px; height: 24px; line-height: 20px; font-size: 12px; padding: 0 4px; } .area { font-size: 11.5px; }
   .caravan { scale: .75; transform-origin: 50% 125%; }
   #untuck { top: auto; bottom: calc(14px + env(safe-area-inset-bottom)); } #more { top: calc(10px + env(safe-area-inset-top)); left: 10px; right: auto; max-width: calc(100vw - 20px); max-height: calc(54dvh - 24px - env(safe-area-inset-top)); }
