@@ -456,7 +456,7 @@ if __name__ == "__main__":
     D["sheet"] = "data:image/webp;base64," + b64(f"{art}/pieces-hd.webp")
     js = "\n".join([txt(f"{HERE}/vendor/leaflet.js")] + [txt(f"{DATA}/js/{f}.js") for f in ("map", "graph", "rooms")])
     page = txt(f"{HERE}/page.html")
-    for k, v in {"/*CSS*/": txt(f"{HERE}/vendor/leaflet.css") + txt(f"{HERE}/page.css").replace("CINZEL", "data:font/woff2;base64," + b64(f"{HERE}/vendor/cinzel.woff2")),
+    for k, v in {"ICON": "data:image/png;base64," + b64(f"{HERE}/icon.png"), "/*CSS*/": txt(f"{HERE}/vendor/leaflet.css") + txt(f"{HERE}/page.css").replace("CINZEL", "data:font/woff2;base64," + b64(f"{HERE}/vendor/cinzel.woff2")),
                  "/*VENDOR*/": js.replace("</script", "<\\/script"), "/*DATA*/": "const D=" + json.dumps(D, separators=(",", ":")).replace("</", "<\\/"), "/*APP*/": txt(f"{HERE}/page.js")}.items():
         page = page.replace(k, v)
     out = sys.argv[1]; open(out, "w", encoding="utf-8").write(page)

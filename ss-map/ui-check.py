@@ -188,6 +188,10 @@ def dock(pg, b):
     sidebar = lambda w, h, s="#list": (r := box(s))[0] < 20 and r[2] < w * .65 and r[3] > h * .9
     for w, h in ((669, 435), (900, 400)):
         pg.set_viewport_size({"width": w, "height": h}); pg.wait_for_timeout(200); ok(f"dock {w}x{h}: a sidebar, no button", sidebar(w, h) and not pg.locator("#dock").is_visible() and not fits(), (box(), fits())); pg.screenshot(path=f"{out}/ui-dock-{w}.png")
+    cdp = pg.context.new_cdp_session(pg); cdp.send("Emulation.setSafeAreaInsetsOverride", {"insets": {"top": 0, "left": 60, "right": 50, "bottom": 20}}); pg.wait_for_timeout(200); l, m = box(), box("#more")
+    ok("dock on its side: clear of the camera and the home bar", l[0] >= 60 and l[1] + l[3] <= 380 and m[0] + m[2] <= 850, (l, m)); pg.screenshot(path=f"{out}/ui-dock-insets.png"); cdp.send("Emulation.setSafeAreaInsetsOverride", {"insets": {}})
+    small = pg.evaluate("['#q', '#say'].filter((s) => parseFloat(getComputedStyle(document.querySelector(s)).fontSize) < 16)"); ok("dock: no text box makes iOS zoom in", not small, small)
+    icon = pg.evaluate("(async () => { const i = new Image(); i.src = document.querySelector('link[rel=apple-touch-icon]').href; await i.decode(); return [i.naturalWidth, i.naturalHeight]; })()"); ok("dock: a Home Screen icon", icon == [180, 180], icon)
     for w, h in ((435, 669), (360, 740)):
         pg.set_viewport_size({"width": w, "height": h}); pg.wait_for_timeout(400); ok(f"dock {w}x{h}: a sheet at first", box()[2] == w and box()[3] < h * .6 and not fits(), (box(), fits())); pg.screenshot(path=f"{out}/ui-dock-{w}-sheet.png")
         pg.click("#dock"); pg.wait_for_timeout(300); ok(f"dock {w}x{h}: the button makes it a sidebar", sidebar(w, h) and not pg.locator("#grip").is_visible() and not fits(), (box(), fits())); pg.screenshot(path=f"{out}/ui-dock-{w}-side.png")
