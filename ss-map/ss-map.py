@@ -246,6 +246,29 @@ for w in C.WISHES:
     DO["Hand in: " + w["name"]] = f"Hand in the wish {w['name']} to {(w['hand'] or w['giver'] or [''])[0]}"
 
 
+ART = os.path.expanduser("~/.local/share/silksong-map")      # what ss-traders.py cut from the installed game, if it was run
+try: LOG = json.load(open(f"{ART}/quests/quests.json"))      # the quest log's icons: {quest: {icon, asks: {what it counts: icon}}}
+except OSError: LOG = {}
+# What a wish counts for a part, by the game's name, where the part's `had` doesn't hold it.
+COUNTS = {"Snare Setter": "Silk Snare", "Hunter's Heart": "Hunter Heart", "Encrusted Heart": "Coral Heart", "Pollen Heart": "Flower Heart", "Conjoined Heart": "Clover Heart",
+          "Juggling game": "FleaGamesIsJugglingChampion", "Dodging game": "FleaGamesIsDodgingChampion", "Bouncing game": "FleaGamesIsBouncingChampion"}
+NEW_WISH = "QI_Wayfarer"                                     # the log's icon of most wishes, for the filter of the new ones
+MELODY = {"Architect's Melody": "Citadel Ascent Melody Architect", "Conductor's Melody": "Citadel Ascent Melody Conductor", "Vaultkeeper's Melody": "Citadel Ascent Melody Librarian"}
+HEARTS = ("Black Thread Pt5 Heart Ant", "Black Thread Pt5 Heart Coral", "Black Thread Pt5 Heart Flower")      # the log keeps The Old Hearts' hearts under quests of their own
+
+
+def log_icon(w, part=None):
+    """The quest log's icon of a wish, or of what it counts if the part is that. None without the game's art."""
+    qs = [LOG[q] for q in w["ids"] if q in LOG]
+    if part and part["n"] in MELODY and MELODY[part["n"]] in LOG: return LOG[MELODY[part["n"]]]["icon"]
+    if part in w["parts"]:
+        asks = {k: i for q in qs + [LOG[h] for h in HEARTS if h in LOG and "Black Thread Pt5 Heart" in w["ids"]] for k, i in q["asks"].items() if k != "Extractor"}      # the tool two wishes need, not what they count
+        mine = lambda p: next((asks[k] for k in (COUNTS.get(p["n"]), *re.findall(r"bag:([^|>]+)", p.get("had", ""))) if k in asks), None)
+        if i := mine(part): return i
+        if len(set(asks.values())) == 1 and not any(map(mine, w["parts"])): return next(iter(asks.values()))
+    return qs[-1]["icon"] if qs else None
+
+
 # What the game calls a ware in its shop table, where that isn't a tool.
 WARE = {"INV_NAME_CREST_SOCKET": "Memory Locket", "SHOP_SHELLFRAG_NAME": "Mask Shard", "SHOP_SPOOL_SEGMENT_NAME": "Spool Fragment", "INV_NAME_TOOL_METAL": "Craftmetal",
         "INV_NAME_TOKEN_FAITH": "Simple Key", "INV_MSG_TOOLKIT": "Crafting Kit", "INV_NAME_TOOLPOUCH": "Tool Pouch", "INV_NAME_WARD_KEY": "White Key",
@@ -288,6 +311,7 @@ def items():
         tk = C.taken(n); l = GEO["loc"].get(n)
         it = {"n": n, "k": k[0], "at": l and l[1:], "scene": l and l[0], "area": area(C.CHECKS[n][0][0]), "req": C.CHECKS[n][0][2], "asks": None, "sure": tk is not None, "tip": TIPS.get(n)}
         if w: it["for"] = [x["name"] for x, _ in on]
+        if n in ends or k is KINDS[1]: it["icon"] = log_icon(ends[n]) if n in ends else log_icon(w, p)
         if n in ends: it |= {"for": [ends[n]["name"]], "sure": True}; tk = False
         s = subject(n, k[0]); own = n in ends or (p and "check" not in p)
         it |= {"item": s, "wiki": wiki(it["for"][0], "Wish") if own else wiki(s, k[0]), "desc": None if k[0] == "Boss" else text.get(s), "shop": sold(n, s, it["scene"])}
@@ -315,8 +339,8 @@ def items():
 def wishes():
     """Every wish the save can still have: state, tally, and its parts by name (a part that isn't pinned yet has no item)."""
     keep = ("name", "asks", "state", "why", "n", "of", "reward", "note", "story", "order", "how"); at = lambda n: GEO["loc"].get(n, [None])[1:] or None
-    place = lambda p: {"n": p["n"], "had": bool(C.taken(p["n"])), "at": at(p["n"]), "area": area(C.CHECKS[p["n"]][0][0])}
-    return [{k: w[k] for k in keep if w.get(k)} | {"n": w["n"], "parts": [*map(place, w["parts"])], "first": [*map(place, w["first"])] if w["state"] == "later" else [],
+    place = lambda w, p: {"n": p["n"], "had": bool(C.taken(p["n"])), "at": at(p["n"]), "area": area(C.CHECKS[p["n"]][0][0]), "icon": log_icon(w, p)}
+    return [{k: w[k] for k in keep if w.get(k)} | {"n": w["n"], "icon": log_icon(w), "parts": [place(w, p) for p in w["parts"]], "first": [place(w, p) for p in w["first"]] if w["state"] == "later" else [],
              "giver": w["giver"] and w["giver"][0], "hand": (w["hand"] or w["giver"] or [None])[0], "giverAt": at("Accept: " + w["name"]), "handAt": at("Hand in: " + w["name"])}
             for w in C.WISHES if w["state"] != "gone"]
 
@@ -399,7 +423,7 @@ def data():
                      "rosaries": first("geo", 0), "missing": C.MISSING, "bench": {"scene": P["respawnScene"], "at": bench, "name": next((G["rooms"][r] for r, s in GEO["rooms"].items() if s == P["respawnScene"]), P["respawnScene"])}},
             "game": {"act": C.ACT, "mapped": P.get("scenesMapped") or [], "mappedRead": True, "visited": P["scenesVisited"], "quill": bool(P.get("hasQuill")), "mapAll": bool(P.get("mapAllRooms")), "maps": maps,
                      "pd": {k: v for k, v in P.items() if k in VARS and k not in ("CurrentCrestID", "MazeEntranceScene")}},
-            "caravan": caravan(), "done": completion(its), "wishes": wishes(), "vendors": vendors(its), "kinds": [k[:3] for k in KINDS], "items": its, "labels": {a: [mid([p[0] for p in v]), mid([p[1] for p in v])] for a, v in labels.items() if len(v) > 2},
+            "caravan": caravan(), "done": completion(its), "wishes": wishes(), "vendors": vendors(its), "kinds": [(k[0], NEW_WISH if LOG and k is KINDS[0] else k[1], k[2]) for k in KINDS], "items": its, "labels": {a: [mid([p[0] for p in v]), mid([p[1] for p in v])] for a, v in labels.items() if len(v) > 2},
             "pins": [p for p in GEO["pins"] if p[0] in ("bench", "bellway", "ventrica")], "boxes": {k: v for k, v in GEO["boxes"].items() if k.lower() in used},
             "masks": {k: v for k, v in GEO["masks"].items() if k in used}}
 
@@ -417,15 +441,16 @@ if __name__ == "__main__":
     D["icons"] = {k[1]: "data:image/png;base64," + b64(f"{art}/pins/{k[1]}.png") for k in KINDS + SCORE} | {k: "data:image/png;base64," + b64(f"{art}/pins/{f}.png") for k, f in
                   (("bench", "Benches"), ("bellway", "Bellways"), ("ventrica", "Ventrica"), ("Hermit's Soul", "Bellhermit Soul"), ("Architect's Melody", "Architect Melody"), ("Vaultkeeper's Melody", "Vaultkeeper Melody"), ("rosaries", "Rosaries"), ("craftmetal", "Craftmetal"), ("oil", "Pale Oil"), ("trader", "Merchants"), ("Maps", "Maps"))}
     D["icons"]["caravan"] = "data:image/webp;base64," + b64(f"{art}/fleamaster.webp")
+    D["icons"] |= {i: "data:image/webp;base64," + b64(f"{ART}/quests/{i}.webp") for i in {x["icon"] for w in D["wishes"] for x in (w, *w["parts"], *w["first"])} | {i.get("icon") for i in D["items"]} | {NEW_WISH} if i and LOG}
     names, stack = set(), [D["items"]]                       # the game's icon of each move in a table of ways, if ss-traders.py has cut them; else the page has just the name
     while stack:
         x = stack.pop()
         if isinstance(x, dict): names |= {x["i"]} if "i" in x and "n" in x and isinstance(x["i"], str) else set(); stack += x.values()
         elif isinstance(x, list): stack += x
-    D["moves"] = {n: "data:image/webp;base64," + b64(f) for n in names if os.path.exists(f := os.path.expanduser(f"~/.local/share/silksong-map/moves/{slug(n.replace(':', ''))}.webp"))}
+    D["moves"] = {n: "data:image/webp;base64," + b64(f) for n in names if os.path.exists(f := f"{ART}/moves/{slug(n.replace(':', ''))}.webp")}
     D["traders"] = {}                                        # the game's own art if ss-traders.py has cut it, else the small figures from the build
     for v in {i["shop"]["by"] for i in D["items"] if i["shop"]}:
-        f = next((f for d in (os.path.expanduser("~/.local/share/silksong-map/traders"), f"{art}/traders") if os.path.exists(f := f"{d}/{v}.webp")), None)
+        f = next((f for d in (f"{ART}/traders", f"{art}/traders") if os.path.exists(f := f"{d}/{v}.webp")), None)
         if f: D["traders"][v] = "data:image/webp;base64," + b64(f)
     D["sheet"] = "data:image/webp;base64," + b64(f"{art}/pieces-hd.webp")
     js = "\n".join([txt(f"{HERE}/vendor/leaflet.js")] + [txt(f"{DATA}/js/{f}.js") for f in ("map", "graph", "rooms")])

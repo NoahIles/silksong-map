@@ -65,7 +65,7 @@
 
   /* ── Pins ── */
   const on = { v: new Set(['reach', 'tricky', 'after', 'accept', 'wish', 'noroute', 'blocked']), k: new Set(D.kinds.filter((k) => k[2]).map((k) => k[0])) };
-  const iconOf = (i) => D.icons[i.n] || D.icons[D.kinds.find((k) => k[0] === i.k)[1]];
+  const iconOf = (i) => D.icons[i.icon] || D.icons[i.n] || D.icons[D.kinds.find((k) => k[0] === i.k)[1]];
   const PLACE = { room: 'Only the room is known, so the pin is in its middle.', off: 'The game has it outside the shape the map draws for its room, so this spot is approximate.', door: 'It is inside a room the map doesn\'t draw, so the pin is at that room\'s door.' };
   const pins = L.layerGroup().addTo(map);
   let query = '', picked = null, wish = null, who = null, tab = 'items', tags = [];   // wish, who: the wish or person the map is kept to
@@ -95,6 +95,7 @@
     return box;
   }
   const wishOf = (i) => (i.for || []).map((n) => D.wishes.find((w) => w.name === n)).filter(Boolean);
+  const wishIcon = (w) => { const e = el('img'); e.src = D.icons[w.icon] || D.icons.Wish; e.alt = ''; return e; };   // as in the game's quest log
   const STANDS = { open: 'Accepted', offered: 'You can accept it now', later: 'Not on offer yet', done: 'Finished' };
   const far = (i) => i.route ? i.route.legs.reduce((a, l) => a + l.steps.length, 0) : 0;
   const steps = (i) => { const n = far(i); return n ? `${n} step${n > 1 ? 's' : ''}` : ''; };
@@ -123,14 +124,14 @@
     if (w.story) a('Main story');
     if (w.state === 'offered') a(`From ${w.giver}`); else if (w.state === 'later') a(`Waits for ${w.why}`); else if (w.state === 'done') a(w.reward && `Reward: ${w.reward}`); else if (!next) a(w.todo.some((i) => i.c === 'noroute') ? 'On the map, no route known' : w.note || 'Nothing to reach for it yet');
     if (next && w.state !== 'offered') a(`${w.state === 'later' && !w.before.includes(next) ? 'You can already get' : 'Next'}: ${endOf(next) ? `hand it in to ${w.hand}` : next.n}, ${steps(next)}`);
-    b.append(el('i', 'g'), t, bar(w)); b.onclick = () => show(w === wish && !picked ? null : w, null, true, from); return b;
+    b.append(el('i', 'g'), wishIcon(w), t, bar(w)); b.onclick = () => show(w === wish && !picked ? null : w, null, true, from); return b;
   }
   function personRow(p) {
     const b = el('button', `row${p === who ? ' on' : ''}${p.does.length || p.more ? '' : ' idle'}`), img = el('img'), t = el('span', '', p.name); img.src = face(p); img.alt = ''; b.dataset.n = p.name;
     t.append(el('small', '', [p.area, p.does.map(([n, s]) => `${n} ${s}`).join(', ') || (p.more ? 'the save can\'t say what is left' : 'nothing left')].filter(Boolean).join(': ')));
     b.append(img, t); b.onclick = () => show(null, null, true, p === who && !wish && !picked ? null : p); return b;
   }
-  const face = (p) => D.traders[p.by] || (p.by ? D.icons.trader : D.icons.Lore);
+  const face = (p) => D.traders[p.by] || (p.by ? D.icons.trader : wishIcon(p.wishes.find((w) => w.state !== 'done') || p.wishes[0]).src);
   function toPerson(box) { const b = el('button', 'back to', `\u2039 ${who.name}`); b.setAttribute('aria-label', `Back to ${who.name}`); b.onclick = () => show(null, null, true, who); box.append(b); }
   function personPage(box, p) {
     const close = el('button', 'back close', 'Close'), top = el('div', 'keeper'), t = el('div'), art = el('img', D.traders[p.by] ? '' : 'none'), card = el('section', 'shop'); close.onclick = () => show(null, null);
@@ -153,7 +154,7 @@
   }
   function wishPage(box, w) {
     const close = el('button', 'back close', 'Close'), v = el('div', `verdict w-${w.state}`); close.onclick = () => show(null, null);
-    v.append(el('i', 'g'), el('span', '', STANDS[w.state]), bar(w)); box.append(close); if (who) toPerson(box); box.append(el('h2', '', w.name), v, el('p', '', w.asks));
+    v.append(el('i', 'g'), el('span', '', STANDS[w.state]), bar(w)); box.append(close); if (who) toPerson(box); const name = el('h2', 'named', w.name); name.prepend(wishIcon(w)); box.append(name, v, el('p', '', w.asks));
     if (w.why) box.append(el('p', 'note warn', `Waits for ${w.why}.`));
     const part = (i, had) => {
       const r = el('button', `part c-${i.c}`), img = el('img'), t = el('span', '', { Accept: `Accept it from ${w.giver}`, 'Hand in': `Hand it in to ${w.hand}` }[endOf(i)] || i.n), n = w.num.get(i), out = w.rest.some((p) => p.i === i);
@@ -196,6 +197,7 @@
     for (const g of groups) g.forEach((i, n) => {
       const d = el('div', `pin c-${i.c}${i.at[2] === 'exact' ? '' : ' approx'}${i === picked ? ' on' : ''}`);
       d.style.setProperty('--s', size + 'px'); d.item = i;
+      if (D.icons[i.icon]) d.classList.add('log');
       d.innerHTML = `<img alt="" src="${iconOf(i)}"><i class="g"></i>`;
       if (wish && !picked) { const e = el('span', 'tag', (i.c === 'taken' ? '\u2713 ' : '') + (endOf(i) || i.n)), n = wish.num.get(i); if (n) d.append(el('b', 'num', n)); if (!/#\d+$/.test(i.n)) { d.append(e); tags.push({ e }); } }   // a numbered name says nothing the pin doesn't
       const tip = el('div'); tip.append(el('b', '', i.n), el('span', '', i.v)); if (i.for) tip.append(el('span', 'for', `For ${i.for.join(', ')}`)); if (i.shop) tip.append(price(i.shop));
@@ -496,7 +498,7 @@
     const box = $('#rows'), list = listed().filter((i) => i !== picked || on.v.has(i.c)), log = D.wishes.filter(wishHit), folk = people.filter(personHit), at = box.scrollTop; box.replaceChildren();
     for (const b of $('#tabs').children) { b.setAttribute('aria-pressed', b.dataset.tab === tab); const n = { items: list, wishes: log, people: folk }[b.dataset.tab]; b.textContent = TABS[b.dataset.tab] + (query && n ? ` (${n.length})` : ''); }
     $('#mine').hidden = tab !== 'items' || !!query; $('#mine').replaceChildren(...D.wishes.filter((w) => w.state === 'open').sort((a, b) => b.num.size - a.num.size).map((w) => {   // the accepted ones, a click away from the items too
-      const b = chip(`wish:${w.name}`, '<i class="g"></i>', w === wish, () => show(w === wish && !picked ? null : w, null)); b.classList.add('w-open'); b.dataset.n = w.name; b.append(w.name); if (w.of) b.append(' ', el('b', '', `${w.n}/${w.of}`)); return b;
+      const b = chip(`wish:${w.name}`, '<i class="g"></i>', w === wish, () => show(w === wish && !picked ? null : w, null)); b.classList.add('w-open'); b.dataset.n = w.name; b.append(wishIcon(w), w.name); if (w.of) b.append(' ', el('b', '', `${w.n}/${w.of}`)); return b;
     }));
     const group = (l, title, state) => { if (l.length) { const h = el('h3', `w-${state}`); h.append(el('i', 'g'), `${title} (${l.length})`); box.append(h, ...l.map((w) => { const r = wishRow(w); r.dataset.n = w.name; return r; })); } };
     if (tab === 'wishes') {

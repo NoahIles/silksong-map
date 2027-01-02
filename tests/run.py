@@ -6,7 +6,7 @@
   run.py --page <chromium> <out dir>   instead: draw a made-up save through ss-map.sh and click through it (ui-check.py)
 
 SSMAP_ROOT points the verdict tests at another checkout, to see them fail there."""
-import base64, glob, gzip, json, os, subprocess, sys, threading, time, traceback
+import base64, glob, gzip, json, os, subprocess, sys, tempfile, threading, time, traceback
 from concurrent.futures import ThreadPoolExecutor
 import snapshot
 
@@ -30,13 +30,13 @@ def save(tools=(), bag=(), **pd):
 POOL, DRAWS, LOCK, HERE = ThreadPoolExecutor(os.cpu_count()), {}, threading.Lock(), threading.local()
 
 
-def tool(*args, text):
+def tool(*args, text, **env):
     # no game text: no verdict needs it, and reading it takes longer than some of the draws
-    return subprocess.run([sys.executable, "-I", *args], input=text, capture_output=True, text=True, env=os.environ | {"SSMAP_GAME": "/nowhere"})
+    return subprocess.run([sys.executable, "-I", *args], input=text, capture_output=True, text=True, env=os.environ | {"SSMAP_GAME": "/nowhere"} | env)
 
 
-def draw(text):
-    r = tool(f"{ROOT}/ss-map/ss-map.py", "--json", text=text)
+def draw(text, **env):
+    r = tool(f"{ROOT}/ss-map/ss-map.py", "--json", text=text, **env)
     if r.returncode: raise RuntimeError(r.stderr[-1500:])
     return json.loads(r.stdout)
 
@@ -213,6 +213,22 @@ def wish_parts():
     check("silver bells: 5 of 8, 14 places", (w["n"], w["of"], sum(n.startswith("Silver Bell #") for n in items(bells))) == (5, 8, 14), w)
 
 
+def log_icons():
+    """The quest log's icons, from a made-up quests.json: this repo and CI have none of the game's art."""
+    log = {"Soul Snare": {"icon": "harp", "asks": {"Snare Soul Bell Hermit": "hermit", "Silk Snare": "snare"}}, "Shiny Bell Goomba": {"icon": "gather", "asks": {"Silver Bellclapper": "bell"}},
+           "Ant Trapper": {"icon": "hunt", "asks": {"Ant Trapper Item": "doll"}}, "Citadel Ascent Melody Conductor": {"icon": "conductor", "asks": {}}}
+    with tempfile.TemporaryDirectory() as home:
+        os.makedirs(d := f"{home}/.local/share/silksong-map/quests"); json.dump(log, open(f"{d}/quests.json", "w"))
+        ws = {w["name"]: w for w in draw(json.dumps(save()), HOME=home)["wishes"]}
+    part = lambda w, n: next(p["icon"] for p in ws[w]["parts"] if p["n"] == n)
+    for what, got, want in (("the wish has its type's", ws["Silk and Soul"]["icon"], "harp"), ("a part has that of what it puts in the bag", part("Silk and Soul", "Hermit's Soul"), "hermit"),
+                            ("a tool is matched by name", part("Silk and Soul", "Snare Setter"), "snare"), ("all places of the one thing asked for", part("Silver Bells", "Silver Bell #9"), "bell"),
+                            ("a fight doesn't get the icon of the other part's pickup", part("The Hidden Hunter", "Boss: Gurr the Outcast"), "hunt"), ("a melody has its own quest's", part("Pharloom's Crown", "Conductor's Melody"), "conductor"),
+                            ("a quest the file lacks has none", ws["Berry Picking"]["icon"], None)):
+        check(f"log icon: {what}", got == want, got)
+    check("no game art: no log icons", not any(x["icon"] for w in draw(json.dumps(save()), HOME="/nowhere")["wishes"] for x in (w, *w["parts"])), "an icon")
+
+
 def wish_states():
     stays = items(save())
     # A wish that waits for something says what, and its fight is not called reachable
@@ -387,7 +403,7 @@ def real():
     HERE.log.append((True, f"{len(files)} real saves"))
 
 
-GROUPS = {g.__name__: g for g in (shops, flags, one_way_wall, wrong_side, church, library, flea_caravan, souls, wish_parts, wish_states, cursed, sentinel, wish_list, sea, routes, fallen_tower, abyss, last_bench, completion, coverage, real)}
+GROUPS = {g.__name__: g for g in (shops, flags, one_way_wall, wrong_side, church, library, flea_caravan, souls, wish_parts, log_icons, wish_states, cursed, sentinel, wish_list, sea, routes, fallen_tower, abyss, last_bench, completion, coverage, real)}
 
 
 def run(group):

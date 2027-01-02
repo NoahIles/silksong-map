@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-"""Pictures of the shopkeepers and icons of the abilities, cut from the installed game's own sprites, for the page. Run once; ss-map.py picks them up.
+"""Pictures of the shopkeepers and icons of the abilities and wishes, cut from the installed game's own sprites, for the page. Run once; ss-map.py picks them up.
 
   nix run nixpkgs#uv -- run -q --with UnityPy python -I ss-traders.py <Silksong_Data dir> [out dir]
 
-They go to ~/.local/share/silksong-map/{traders,moves}, never into this repo. Without them the page falls back to the small
-figures pharloom-calculator ships, with none of Grindle or Shakra, and names the abilities without an icon.
+They go to ~/.local/share/silksong-map/{traders,moves,quests}, never into this repo. Without them the page falls back to the small
+figures pharloom-calculator ships, with none of Grindle or Shakra, names the abilities without an icon, and gives all wishes the same one.
 """
-import os, sys, warnings
+import json, os, sys, warnings
 import UnityPy
-from PIL import Image
+from PIL import Image, ImageDraw
 warnings.filterwarnings("ignore")
 UnityPy.config.FALLBACK_UNITY_VERSION = "6000.0.50f1"
 SIZE = 192                                                   # shown at 96 px, so sharp on a phone too
@@ -52,6 +52,52 @@ def moves(game, out):
     print(len(MOVES), "icons of moves")
 
 
+LOG = [f"dataassets_assets_assets/dataassets/{b}" for b in ("questsystem/quests", "questsystem/mainquests", "questsystem/types", "questsystem/proxies", "collectables/collectableitems",
+       "collectables/fakecollectables", "collectables/relics", "enemyjournal/journalrecords", "tools/toolitems")] + [f"atlases_assets_assets/sprites/_atlases/{b}.spriteatlas" for b in ("inventory", "inventory_patch", "inventory_furniture_items", "journal_enemy_icons", "ui", "fleascoreboard")]
+
+
+def quests(game, out):
+    """The quest log's icons, and quests.json: {quest: {icon: its type's, asks: {what it counts: icon}}}, by the names the save uses."""
+    os.makedirs(out, exist_ok=True)
+    env = UnityPy.load(*(f"{game}/StreamingAssets/aa/StandaloneLinux64/{b}.bundle" for b in LOG))
+    cabs = {f.name.lower(): f for f in env.assets}
+    def ref(f, p):                                           # (file, object) a reference leads to, None if it is empty
+        if not p or not p["m_PathID"]: return None
+        f = f if not p["m_FileID"] else cabs.get(f.externals[p["m_FileID"] - 1].path.split("/")[-1].lower())
+        return f and p["m_PathID"] in f.objects and (f, f.objects[p["m_PathID"]]) or None
+    cut = {}
+    def icon(f, *refs):
+        o = next((r[1] for p in refs if (r := ref(f, p))), None)
+        if o: cut[o.peek_name()] = o
+        return o and o.peek_name()
+    def counted(f, t): return icon(f, *(t.get(k) for k in ("icon", "questCounterSprite", "iconSprite", "inventorySprite", "counterSprite")))
+    log = {}
+    for f in list(cabs.values()):
+        for o in f.objects.values():
+            if o.type.name != "MonoBehaviour": continue
+            try: t = o.read_typetree()
+            except Exception: continue
+            if t["m_Name"] == "Clover Heart": clover = counted(f, t)
+            if "displayName" not in t or not ("questType" in t or "typeIcon" in t): continue
+            kind, asks = ref(f, t.get("questType")), {}
+            for g in t.get("targets", []) + [{"Counter": t.get("targetCounter")}]:
+                c = ref(f, g["Counter"]); ct = c and c[1].read_typetree()
+                if not c and not ref(f, g.get("AltSprite")): continue
+                tests = [x["FieldName"] for a in g.get("AltTest", {}).get("TestGroups", []) for x in a["Tests"]]
+                if i := icon(f, g.get("AltSprite"), t.get("counterIconOverride")) or (c and counted(c[0], ct)): asks[ct["m_Name"] if ct else " ".join(tests)] = i
+            log[t["m_Name"]] = {"icon": icon(kind[0], kind[1].read_typetree()["icon"]) if kind else icon(f, t.get("typeIcon")), "asks": asks}
+    log["Black Thread Pt5 Heart"]["asks"]["Clover Heart"] = clover      # the only one of the hearts without an entry of its own
+    for name, o in cut.items():
+        im = o.read().image.convert("RGBA"); im = im.crop(im.getbbox())
+        if name == "Black Thread Core":                      # the journal's picture fills its square
+            hole = Image.new("L", im.size); ImageDraw.Draw(hole).ellipse((0, 0, im.width - 1, im.height - 1), fill=255); im.putalpha(hole)
+        im.thumbnail((96, 96), Image.Resampling.LANCZOS)     # shown at 40 px at most
+        box = Image.new("RGBA", (96, 96)); box.paste(im, ((96 - im.width) // 2, (96 - im.height) // 2))
+        box.save(f"{out}/{name}.webp", quality=90, method=6)
+    json.dump(log, open(f"{out}/quests.json", "w"), indent=1)
+    print(len(cut), "icons of", len(log), "quests")
+
+
 def sprites(game, bundle, collection):
     """{frame name: function that cuts it out}"""
     by = {o.path_id: o for o in UnityPy.load(f"{game}/StreamingAssets/aa/StandaloneLinux64/{bundle}.bundle").objects}
@@ -82,3 +128,4 @@ if __name__ == "__main__":
         im.save(f"{out}/{vendor}.webp", quality=90, method=6)
         print(vendor, im.size)
     moves(sys.argv[1], os.path.join(os.path.dirname(out.rstrip("/")), "moves"))
+    quests(sys.argv[1], os.path.join(os.path.dirname(out.rstrip("/")), "quests"))
