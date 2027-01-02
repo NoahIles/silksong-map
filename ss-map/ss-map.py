@@ -498,12 +498,13 @@ def completion(its):
     """The percentage by what makes it up, and what is left of each: the rows of the page's Completion tab. tests/run.py adds them up against the game's own figure."""
     had = {"Spool Fragment": P["silkMax"] - 9, "Mask Shard": P["maxHealth"] - 5, "Silk Heart": P["silkRegenMax"], "Kit or pouch": P.get("ToolPouchUpgrades", 0) + P.get("ToolKitUpgrades", 0)}      # the save counts these
     parts = {"Spool Fragment": P["silkSpoolParts"], "Mask Shard": P["heartPieces"]}
+    lent = {n for n, d in C.saved("Tools").items() if d.get("IsHidden") and f"{n} Upgraded" not in C.TOOLS}      # handed over, and the better one not back yet: the game takes the point off until then
     by, easy, rows = {i["n"]: i for i in its}, ("reach", "tricky", "wish", "accept", "after", "noroute", "blocked"), []
     for name, icon, of, kind, per in SCORE:
         at, left = scored(kind), {}
         for n, p in at.items():                              # one pickup for each point, the easiest to get
             if n in by and by[n]["c"] != "taken" and (p not in left or easy.index(by[n]["c"]) < easy.index(by[left[p]]["c"])): left[p] = n
-        n = had[kind] if kind in had else len({p for x, p in at.items() if C.taken(x)})
+        n = had[kind] if kind in had else len({p for x, p in at.items() if C.taken(x)} - lent)
         rows.append({"name": name, "icon": icon, "n": n, "of": of, "left": list(left.values()) if n < of else []} | ({"part": parts[kind], "per": per} if per > 1 else {}))
     sea = [(n, t in C.TOOLS) for n, t in SEA_TOOLS.items()] + [(n, c in C.CRESTS) for n, c in SEA_CRESTS.items()]
     every = lambda kind: [C.taken(n) for n in C.CHECKS if (k := kind_of(n)) and k[0] == kind]

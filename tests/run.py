@@ -422,6 +422,10 @@ def completion():
     a = got(tools=("Compass", "WebShot Forge", "Extractor", "Silk Snare", "Mosscreep Tool 2"), heartPieces=3, silkSpoolParts=1, ToolKitUpgrades=2)
     check("parts of the 100%", sum(r["of"] for r in a.values()) == 100, a)
     check("tools: a repaired Silkshot and an upgrade count once, the phial and the snare don't", a["Tools"]["n"] == 3 and len(a["Tools"]["left"]) == 48, a["Tools"])
+    def claws(*tools):
+        s = save(tools=tools); s["playerData"]["Tools"]["savedData"][0]["Data"]["IsHidden"] = True
+        return {r["name"]: r for r in page_data(s)["done"]["rows"]}["Tools"]["n"]
+    check("a tool handed over for a better one counts again once that is back", (claws("Curve Claws"), claws("Curve Claws", "Curve Claws Upgraded")) == (0, 1), "it doesn't")
     check("masks and spool", [(a[k]["n"], a[k]["part"]) for k in ("Masks", "Spool")] == [(1, 3), (3, 1)], a)
     check("a complete part lists nothing", got(silkRegenMax=3)["Silk Hearts"]["left"] == [], "it does"); check("kits", a["Crafting Kits and Tool Pouches"]["n"] == 2, a)
     check("abilities the game doesn't count are left out", not {"Faydown Cloak", "Drifter's Cloak"} & set(got(hasDoubleJump=False, hasBrolly=False)["Abilities"]["left"]), "listed")
