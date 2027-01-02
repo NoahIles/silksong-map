@@ -177,6 +177,10 @@ HOW[_L + "bottom", _L + "shard"] = ("Come in by a lower door: from the upper hal
     "(just left of the middle) with an upward attack, and a ladder drops. Climb to the hidden room above. The big block closes the shaft in its ceiling, just right of the ladder: hit it from below and it shoots up past the upper hallway. "
     "Climb the shaft, cling to the block's right side, climb over its top and go left. The shard is in the glass lamp hanging there: break it.")
 HOW[_L + "top", _L + "shard"] = "The big block is up: cling to its right side, climb over its top and go left. The shard is in the glass lamp hanging there: break it."
+if not C.SWITCH["event:mapper/bc7da1e8-413e-424e-8f17-0745171e77e0"][1]:
+    _F = "far-fields/far-fields-upper-shaft#"
+    HOW[_F + "left-march-bridge-room", _F + "right-march-bridge-room"] = ("Hit the lever just inside: it opens the gates at both ends and puts the bridge across the shaft, for good. "
+        "From the shaft itself the gates stay shut, so this is the way in until then.")
 
 
 def steps_of(nodes, final, item, got):

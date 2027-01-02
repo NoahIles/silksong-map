@@ -134,6 +134,20 @@ def wrong_side():
     c, broken = way(True); check("Bonegrave wall broken: through it", c == "reach" and "Bonegrave" in broken, (c, broken))
 
 
+def far_gates():
+    # The gates into the deep Far Fields open from behind (Noah's report 2027-01-01): in by Hunter's March, then by the bottom exit, until the save says the levers are hit
+    def way(*hit):
+        s = save(respawnScene="Bone_East_10_Room", blackThreadWorld=True, hasSuperJump=True, silkRegenMax=3, scenesVisited=["Tut_01", "Bonetown", "Bone_East_07", "Bone_East_10", "Bone_East_10_Room", "Bone_East_11", "Ant_05b", "Ant_14", "Ant_05c"])
+        s["sceneData"]["persistentBools"]["serializedList"] = [{"SceneName": r, "ID": i, "Value": (r in hit)} for r, i in (("Bone_East_11", "Bone East 11 Cross Over Group"), ("Bone_East_24", "ant_lever_persistent (1)"))]
+        i = items(s)["Far Fields - Deep Fort - Last Skarr Records - Memory Locket"]; steps = [x for l in i["route"]["legs"] for x in l["steps"] if x["t"] != "fight"]
+        return i["c"], [x["scene"] for x in steps], any("lever" in (x.get("how") or "") for x in steps)
+    c, shut, told = way()
+    check("bridge gates shut: in by Hunter's March, and told of the lever", c == "reach" and told and "Ant_09" in shut and shut.index("Ant_09") < shut.index("Bone_East_11"), (c, shut, told))
+    check("deep entrance gate shut: out by the bottom", "Bone_East_18" in shut, shut)
+    c, opened, told = way("Bone_East_11", "Bone_East_24")
+    check("gates open: straight through both", c == "reach" and not told and "Ant_09" not in opened and "Bone_East_18" not in opened and "Bone_East_24" in opened, (c, opened, told))
+
+
 def church():
     # The gate into Pilgrim's Rest Church opens with a switch inside: no way in there for a save that was never in the church
     flea = "Far Fields - Pilgrim's Rest Church - Flea"
@@ -470,7 +484,7 @@ def real():
     HERE.log.append((True, f"{len(files)} real saves"))
 
 
-GROUPS = {g.__name__: g for g in (shops, flags, one_way_wall, wrong_side, church, library, flea_caravan, green_prince, souls, wish_parts, log_icons, wish_states, cursed, sentinel, counted, wish_list, sea, routes, fallen_tower, abyss, last_bench, completion, hunters_journal, where_next, coverage, real)}
+GROUPS = {g.__name__: g for g in (shops, flags, one_way_wall, wrong_side, far_gates, church, library, flea_caravan, green_prince, souls, wish_parts, log_icons, wish_states, cursed, sentinel, counted, wish_list, sea, routes, fallen_tower, abyss, last_bench, completion, hunters_journal, where_next, coverage, real)}
 
 
 def run(group):

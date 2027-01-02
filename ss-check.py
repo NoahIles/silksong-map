@@ -480,9 +480,15 @@ def shut(a, b, events):
 
 SEEN = {s.lower() for s in P["scenesVisited"]}
 # Switches the save can tell on or off: event -> (what it is, is it done?). A path has to pass by one that isn't done before a way it opens.
-# ponytail: one room so far, add a row when a route is found to skip a switch.
+# ponytail: only switches checked in the game's scene files. Every switch of the logic that the save has unhit would be too many: it has Sherma's door
+# in The Marrow as one you hit from behind, and then the first hour goes by a Bellway that isn't open yet.
 SWITCH = {"event:mapper/be0fea63-a83e-45b9-a3e0-0fb069abc886": ("Ladder down", done("Library_05", "attic_ladder")),
-          "event:mapper/2bcd3044-2e86-4845-87d5-6b0f8a41becf": ("Big block up", INTS.get(("library_05", "Library Sliding Plat Tall"), 0) == 1)}
+          "event:mapper/2bcd3044-2e86-4845-87d5-6b0f8a41becf": ("Big block up", INTS.get(("library_05", "Library Sliding Plat Tall"), 0) == 1),
+          # Both levers of the Far Fields Upper Shaft's bridge are past its gates, in the rooms at its two ends (bone_east_11.bundle)
+          "event:mapper/bc7da1e8-413e-424e-8f17-0745171e77e0": ("Bridge lever hit", done("Bone_East_11", "Bone East 11 Cross Over Group")),
+          # The lever of the Far Fields Deep Entrance's right gate is behind it (bone_east_24), the one of the Deep Docks' big hatch under it (dock_02b)
+          "event:mapper/ba61867d-62de-4e6f-968f-655535522454": ("Gate lever hit", done("Bone_East_24", "ant_lever_persistent (1)")),
+          "event:mapper/4431485a-6f3f-46fc-9cd2-f595f370bdea": ("Hatch lever hit", done("Dock_02b", "Song_lever_side"))}
 TODO, TODO_AT = set(), set()
 USED = {}                                                    # event -> the rooms where a way asks for it
 for a, b, r in G["edges"]:
