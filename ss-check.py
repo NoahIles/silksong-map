@@ -45,6 +45,9 @@ for c in G["checks"]:
 for a, b, r in G["edges"]:
     if (a, b) == tuple("far-fields/far-fields-pinstress-mask-shard#" + s for s in ("right-side", "left-side")):
         r["dnf"].append(["received:Drifter's Cloak", "received:Swift Step", "mapper:proficient-movement"])
+# The logic breaks the rock in front of the Far Fields' Bone Scroll only from behind it. Both playthroughs had the scroll with just the cloak and dash, so
+# it breaks from the floor.
+next(e for e in G["events"] if e[0] == "event:mapper/b6a76f4f-c606-4404-99d9-87f54316d3da")[3] = "far-fields/far-fields-skull-room-west#main-floor"
 S = json.load(sys.stdin)
 P = S["playerData"]
 g = lambda k: bool(P.get(k))
@@ -81,9 +84,20 @@ FALLEN = {"the-cradle/" + r for r in ("lace-2-fight", "act2-gms-arena", "act2-cr
 fallen = lambda node: node.split("#")[0] in FALLEN
 G["edges"] = [e for e in G["edges"] if not fallen(e[0]) and not fallen(e[1])]
 # Ballow hands over the Diving Bell Key for the asking: no location gives it, so the logic's item is the event of getting it.
-# Nothing in the logic sets off its event of having the Everbloom, so that one is the item.
-NAMED = {"received:Diving Bell Key": next(e[0] for e in G["events"] if e[1] == "diving bell key"), "event:mapper/owned/everbloom": "received:Everbloom"}
-for r in [e[2] for e in G["edges"]] + [e[4] for e in G["events"]]: r["dnf"] = [[NAMED.get(a, a) for a in cl] for cl in r["dnf"] or []]
+# Nothing in the logic sets off its events of owning a thing: the Everbloom is the item, the others are the event of getting them.
+NAMED = {"received:Diving Bell Key": next(e[0] for e in G["events"] if e[1] == "diving bell key"), "event:mapper/owned/everbloom": "received:Everbloom",
+         **{f"event:mapper/owned/{k}": next(e[0] for e in G["events"] if e[1] == n) for k, n in (("bellhome-key", "Bellhome Key"), ("crown-fragment", "crown fragment"), ("broodmothers-eye", "Broodmother's Eye"))}}
+for r in [e[2] for e in G["edges"]] + [e[4] for e in G["events"]] + [c[2] for c in G["checks"]]: r["dnf"] = [[NAMED.get(a, a) for a in cl] for cl in r["dnf"] or []]
+# Things the logic counts but has no item for: an event of its own, set off once that many of them can be reached (World._reach).
+TALLIES = {}                                                 # event -> (how many, the events it counts)
+for k, rx in (("verdania-shards", r"(?i)Verdania Essence \d+$"), ("destroy-void-masses", r"Void Mass:")):
+    those = {e[0] for e in G["events"] if re.match(rx, e[1])}
+    for r in [e[2] for e in G["edges"]] + [e[4] for e in G["events"]] + [c[2] for c in G["checks"]]:
+        for cl in r["dnf"] or []:
+            for i, a in enumerate(cl):
+                if a.startswith(f"count:{k}:"): cl[i] = "event:tally/" + a[6:]; TALLIES[cl[i]] = int(a.split(":")[2]), those
+# Two furnishings get the Personal Spa on offer; the save says when it is.
+next(c for c in G["checks"] if c[0] == "Personal Spa")[2]["dnf"][0][0:1] = [] if g("BelltownFurnishingSpaAvailable") or g("BelltownFurnishingSpa") else ["received:Desk", "received:Gleamlights"]
 # The bell breaks on its way down and the shaft back up closes behind Hornet: after that only the Everbloom gets it going again
 # (dock_12.bundle, "Diving Bell/States"; abyss_09.bundle, "Ascent_Complete").
 if g("completedAbyssAscent"):
@@ -153,6 +167,12 @@ RELIC = {"Weaver Effigy (Keelal, Shellwood)": "Weaver Totem Witch", "Weaver Effi
          "Bone Scroll (Wisp Thicket)": "Bone Record Wisp Top", "Bone Scroll (Underworks)": "Bone Record Understore_Map_Room",
          "Bone Scroll (Greymoor) at bugs lonely resting place": "Bone Record Greymoor_flooded_corridor", "Bone Scroll (Far Fields)": "Bone Record Bone_East_14", "Bone Scroll (Greymoor)": "Bone Record Greymoor_flooded_corridor", "Arcane Egg": "Ancient Egg Abyss Middle"}
 HAVE.update({"Relic: " + n: a in RELICS for n, a in RELIC.items()})
+# Checks that give one of these under a name of their own. Two stand for the one in the High Halls: the logic doesn't know which room has it.
+GIVES = {"Underworks Sealed Away Psalm Cylinder": "Relic: Psalm Cylinder (Underworks)", "High Halls - flooded relic psalm cylinder": "Relic: Psalm Cylinder (High Halls)",
+         "High Halls  - baby's Relic Psalm Cylinder": "Relic: Psalm Cylinder (High Halls)", "Far Fields - Skull Room - Relic Bone Scroll": "Relic: Bone Scroll (Far Fields)",
+         "Songclave Shop - Choral Commandment": "Relic: Choral Commandment (Jubilana)", "Claw Mirror": "Progressive Claw Mirror",
+         "Relic: Bone Scroll (Greymoor) at bugs lonely resting place": "Relic: Bone Scroll (Greymoor)"}
+HAVE.update({n: HAVE[i] for n, i in GIVES.items()})
 # Simple Keys: the save counts the ones held, not the doors they went into, so any key held opens any of the four doors.
 DOORS = [f"Simple Key ({d})" for d in ("Wormways", "Deep Docks", "Green Prince", "Rosary Bank")]
 for d in DOORS:
@@ -196,7 +216,8 @@ for w in WISHES:
     for p in w["parts"]:                                     # handed in with the wish, so a finished wish means they were had
         if "check" not in p or p.get("had"): HAVE[p["n"]] = HAVE.get(p["n"], False) or w["ids"][-1] in QUESTS or bool(p.get("had") and cond(p["had"]))
         elif p["n"] in HAVE: HAVE[p["n"]] |= w["ids"][-1] in QUESTS and w.get("need") is None
-COUNT = {"fleas": FLEAS, "craftmetal": BAG.get("Tool Metal", 0), "progressive-silkheart": P.get("silkRegenMax", 0), "cogheart-pieces": BAG.get("Cog Heart Pieces", 0),
+COUNT = {"fleas": FLEAS, "craftmetal": BAG.get("Tool Metal", 0), "progressive-silkheart": P.get("silkRegenMax", 0),
+         "cogheart-pieces": 3 if g("wokeSongChevalier") else BAG.get("Cog Heart Pieces", 0),  # they stay in the Second Sentinel
          "bellshrines-activated": sum(HAVE[b] for b in HAVE if b.startswith("Bell: ")), "progressive-needle-upgrade": P.get("nailUpgrades", 0),
          "threefold-melody-parts": sum(HAVE[m + " Melody"] for m in ("Vaultkeeper's", "Architect's", "Conductor's")),
          "spool-fragment": 2 * (P.get("silkMax", 9) - 9) + P.get("silkSpoolParts", 0),
@@ -211,10 +232,11 @@ MACRO = {"progressive-swift-step-first": "Swift Step", "progressive-swift-step-f
 FREE = {"ledge-grab-direction", "attack", "enemy-presence", "rosary-price", "bellway-network", "marrow-bellway", "trails-end-maps"}
 TIER = {"none": 0, "intended": 0, "easy": 1, "medium": 2, "hard": 3, "cbt": 4}
 CRESTKIND = re.compile(r"(?:(hunter|reaper|wanderer|beast|witch|architect|shaman)-crest-|fast-needle-strike$|reserve-bind-stall$)")
-OWNED = {"event:mapper/owned/crown-fragment": HAVE["Crown Fragment"], "event:mapper/owned/bellhome-key": g("BelltownHouseUnlocked"),
-         "event:mapper/owned/broodmothers-eye": "Broodmother Remains" in BAG,
+OWNED = {NAMED["event:mapper/owned/crown-fragment"]: HAVE["Crown Fragment"], NAMED["event:mapper/owned/bellhome-key"]: g("BelltownHouseUnlocked"),
+         NAMED["event:mapper/owned/broodmothers-eye"]: "Broodmother Remains" in BAG,
          # "Have crest cursed", which opens Yarnaby's door. The logic asks for the Twisted Bud here, but the rite uses it up.
          "event:mapper/0579d689-67d7-443a-a85b-916aa61ccabe": "Wood Witch Curse" in QUESTS,
+         next(e[0] for e in G["events"] if e[1] == "final audience wish promised"): "Song Knight" in ACCEPTED | QUESTS,  # what got it offered is spent or over by then
          "event:mapper/visit-shellwood": g("visitedShellwood"), "event:mapper/visit-greymoor": g("visitedGreymoor"),
          "event:mapper/visit-blasted-steps": any(s.startswith("Coral_19") for s in P["scenesVisited"]), "event:mapper/visit-sinners-road": g("visitedDustpens"),
          # ways only opened from inside Shellwood's basement: once open, they are ways in
@@ -235,6 +257,7 @@ def atom(a, tier):
     if p[0] == "combat": return 0, None
     if p[0] == "count":
         if COUNT.get(p[1], 0) >= int(p[2]): return 0, None
+        if p[1] == "pale-oil" and COUNT["pale-oil"] == int(p[2]) - 1: return 0, "Pale Oil"  # one short
         return (0, "Craftmetal") if p[1] == "craftmetal" else (None, None)  # spent, but more can be picked up or bought
     if p[0] == "capability": return 0, None  # swim, bind, break silk: all native once the save has a needle and Silkspear
     if p[0] == "state":
@@ -286,6 +309,7 @@ class World:
         self.events = {}
         for i, label, kind, node, r in G["events"]: self.events.setdefault(node, []).append((i, compile(r["dnf"])))
         self.checks = {n: [(node, compile(d)) for node, d, _ in v] for n, v in CHECKS.items()}
+        for n, i in GIVES.items(): self.checks[i] = self.checks.get(i, []) + self.checks[n]
 
     def reach(self, extra=frozenset(), collect=False, ban=frozenset()):
         key = frozenset(extra), collect, frozenset(ban)
@@ -298,7 +322,7 @@ class World:
                 if c[0] <= got and c[1] <= items: return c
         items, got, came = set(extra), set(), {n: None for n in G["start"]}
         keys = [c for n in self.checks if "Simple Key" in n and not taken(n) for c in self.checks[n]] if collect and "Simple Key" not in ban else []
-        metal = [c for n in self.checks if METAL.search(n) and not taken(n) for c in self.checks[n]] if collect and "Craftmetal" not in ban else []
+        more = {i: [c for n in self.checks if rx.search(n) and not taken(n) for c in self.checks[n]] for i, rx in MORE.items() if collect and i not in ban}
         waiting_items = [n for n in self.checks if n in NEEDED and not HAVE.get(n) and n not in ban] if collect else []
         left = {}                                            # node -> its events and ways still shut when last looked at: nothing else can change
         while True:
@@ -322,7 +346,8 @@ class World:
             for n in waiting_items:
                 if n not in items and any(node in came and ok(cl) for node, cl in self.checks[n]): items.add(n)
             if any(node in came and ok(cl) for node, cl in keys): items.update(DOORS, ["Simple Key"])
-            if any(node in came and ok(cl) for node, cl in metal): items.add("Craftmetal")
+            items.update(i for i, places in more.items() if any(node in came and ok(cl) for node, cl in places))
+            got.update(t for t, (least, those) in TALLIES.items() if len(those & got) >= least)
             if size == (len(came), len(got), len(items)): return came, got, items
 
     def can(self, target, state):
@@ -330,7 +355,7 @@ class World:
         return next((node for node, cl in target(self) if node in came and any(c[0] <= got and c[1] <= items for c in cl)), None)
 
 
-METAL = re.compile(r"- Craftmetal\b")  # the places that give one
+MORE = {"Craftmetal": re.compile(r"- Craftmetal\b"), "Pale Oil": re.compile(r"- Pale Oil\b")}  # the places that give one
 NEEDED = set()  # items some requirement asks for: only these can matter as "get first"
 for r in [e[2] for e in G["edges"]] + [e[4] for e in G["events"]] + [c[2] for c in G["checks"]]:
     for cl in r["dnf"] or []:
@@ -391,6 +416,10 @@ def taken(n):
     if "id" in l:  # the game records a pickup once its room has been loaded: False = seen there and not taken
         return BOOLS.get((l["scene"].lower(), l["id"]), None if l["scene"] in P["scenesVisited"] else False)
     return None
+
+
+for n in NEEDED - HAVE.keys():                               # asked for by something else, and known only as a location: the Desk, the Craw Summons
+    if taken(n) is not None: HAVE[n] = taken(n)
 
 
 # Grindle takes over unbought stock, but the game only offers it in Act 3 (blackThreadWorld, shopitems.bundle).

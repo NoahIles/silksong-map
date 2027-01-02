@@ -244,10 +244,10 @@ def route(name, text, node, st, w):
         final = next((c[0] for nd, cl in w.checks[target] if nd == n for c in cl if c[0] <= state[1] and c[1] <= state[2]), ())
         return {"to": target, "ok": not start or nodes[0][0] in start, "steps": steps_of(nodes, final, target, state[1]), "n": len(nodes), "node": n}
     keys = [n for n in w.checks if "Simple Key" in n and not C.taken(n)]
-    metal = [n for n in w.checks if C.METAL.search(n) and not C.taken(n)]
+    more = {i: [n for n in w.checks if rx.search(n) and not C.taken(n)] for i, rx in C.MORE.items()}
     while first:
         now = w.reach(extra=have)
-        opts = [(l["n"], f, l) for f in first for t in {"Simple Key": keys, "Craftmetal": metal}.get(f, [f]) if (l := leg(t, now, start))]
+        opts = [(l["n"], f, l) for f in first for t in {"Simple Key": keys, **more}.get(f, [f]) if (l := leg(t, now, start))]
         if not opts: notes.append("No order found for: " + ", ".join(first)); break
         _, f, l = min(opts, key=lambda o: o[:2]); legs.append(l); first.remove(f); start = [l["node"]]
         have |= {f, *C.DOORS} if f == "Simple Key" else {f}

@@ -281,6 +281,26 @@ def sentinel():
     check("on offer: no steps left to it", not {wake, spa, high} & set(ready), sorted({wake, spa, high} & set(ready)))
     check("no Cogheart: nothing to wake it with", wake not in stays, stays.get(wake))
 
+    # The pieces stay in its chest, and what got the wish offered is over once it is accepted (second account's save, 2027-01-01)
+    spent = dict(HasMelodyConductor=True, HasMelodyLibrarian=True, HasMelodyArchitect=True, hasSuperJump=True, blackThreadWorld=True, wokeSongChevalier=True)
+    expect("Coghearts spent, wish accepted", items(quests("Song Knight", **spent)), "Reserve Bind", "wish", "Hang_17b")
+
+
+def counted():
+    """What the logic only counts: furnishings, Void Masses, Verdania's essence (false BLOCKED verdicts, found 2027-01-01)."""
+    home = dict(BelltownHouseUnlocked=True)
+    spa = lambda *had: tool(f"{ROOT}/ss-check.py", "Personal Spa", text=json.dumps(save(**home, **{"BelltownFurnishing" + k: True for k in had}))).stdout.split("\n")[0]   # not on the map
+    for had, want in (("Desk",), "AFTER Gleamlights"), (("Desk", "FairyLights", "SpaAvailable"), "REACHABLE"): check(f"{len(had)} furnishings: the spa is {want}", want in spa(*had), spa(*had))
+    scroll = tool(f"{ROOT}/ss-check.py", "Skull Room - Relic", text=json.dumps(save(hasWalljump=False, hasDoubleJump=False, hasHarpoonDash=False))).stdout
+    check("the Far Fields scroll needs only cloak and dash", "REACHABLE" in scroll.split("\n")[0], scroll)
+    oil = lambda n: items(save(nailUpgrades=3, bag={"Pale_Oil": n}))["Pinmaster Plinney: Pale Steel Needle"]
+    check("one Pale Oil short: get that first", oil(0)["c"] == "after" and "Pale Oil" in oil(0)["v"] and oil(1)["c"] == "reach", (oil(0)["v"], oil(1)["v"]))
+    act3 = dict(blackThreadWorld=True, hasSuperJump=True, hasNeedolinMemoryPowerup=True)
+    expect("12 Void Masses in reach", items(quests("Destroy Thread Cores", **act3)), "Dark Hearts - Mask Shard", "wish")
+    expect("Verdania shut", items(save(**act3)), "Conjoined Heart", "after", text="Simple Key")
+    prince = save(**act3); prince["sceneData"]["persistentBools"]["serializedList"] = [{"SceneName": "Dust_02", "ID": "Prince Cell Door", "Value": True}]
+    expect("Verdania open", items(prince), "Conjoined Heart", "reach")
+
 
 def wish_list():
     # The wish list itself: every place is on the map, every quest name is used once
@@ -440,7 +460,7 @@ def real():
     HERE.log.append((True, f"{len(files)} real saves"))
 
 
-GROUPS = {g.__name__: g for g in (shops, flags, one_way_wall, wrong_side, church, library, flea_caravan, souls, wish_parts, log_icons, wish_states, cursed, sentinel, wish_list, sea, routes, fallen_tower, abyss, last_bench, completion, hunters_journal, where_next, coverage, real)}
+GROUPS = {g.__name__: g for g in (shops, flags, one_way_wall, wrong_side, church, library, flea_caravan, souls, wish_parts, log_icons, wish_states, cursed, sentinel, counted, wish_list, sea, routes, fallen_tower, abyss, last_bench, completion, hunters_journal, where_next, coverage, real)}
 
 
 def run(group):
