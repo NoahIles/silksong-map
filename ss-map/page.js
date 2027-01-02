@@ -576,7 +576,7 @@
     if (on) { jquery = ''; drawJournal(open); } else { jbox.replaceChildren(); detail(); map.invalidateSize(); }
   }
   const openJournal = (name) => { history.pushState(null, '', hosted ? '/hunters-journal' : '#journal'); turn(name); };
-  const closeJournal = (i) => { history.pushState(null, '', hosted ? '/' : '#'); turn(); if (i) pick(i); else $('#hj').focus({ preventScroll: true }); };
+  const closeJournal = (i) => { history.pushState(null, '', hosted ? '/' : '#'); turn(); if (i) return pick(i); if (picked || wish || who) show(wish, picked, false, who); else $('#hj').focus({ preventScroll: true }); };
   addEventListener('popstate', () => { if (onJournal() === jbox.hidden) turn(); });
   { const b = $('#hj'), g = el('img'); g.src = D.icons.Farsight; g.alt = ''; b.append(g, el('span', '', 'Journal')); b.title = `Hunter's Journal, ${fullOnes} of ${due.length}`; b.setAttribute('aria-label', `Hunter's Journal, ${fullOnes} of ${due.length} entries full`);
     b.onclick = (v) => { if (v.ctrlKey || v.metaKey || v.shiftKey) return; v.preventDefault(); openJournal(); }; if (!hosted) b.href = '#journal'; }

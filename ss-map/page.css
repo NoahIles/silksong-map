@@ -158,7 +158,7 @@ dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margi
 :where(body.sheet) {   /* an upright phone: a sheet with three heights; page.js sets the classes, and --sheet while it is pulled */
   & { --sheet: 46dvh; } &.low { --sheet: calc(56px + env(safe-area-inset-bottom)); } &.tall { --sheet: 88dvh; }
   .panel, #list, #detail { left: 0; right: 0; width: auto; top: auto; bottom: 0; height: var(--sheet); border-radius: 12px 12px 0 0; border-width: 1px 0 0; background: #0d0e13; }
-  #grip { display: block; position: absolute; z-index: 1001; left: 0; right: 0; bottom: calc(var(--sheet) - 23px); width: 100%; height: 22px; padding: 0; background: #0d0e13; border: 0; border-radius: 12px 12px 0 0; touch-action: none; }
+  #grip { display: block; position: absolute; z-index: 1001; left: 0; right: 0; bottom: calc(var(--sheet) - 18px); width: 100%; height: 17px; padding: 0; background: #0d0e13; border: 0; border-radius: 12px 12px 0 0; touch-action: none; }
   #grip::after { content: ""; position: absolute; top: 8px; left: calc(50% - 20px); width: 40px; height: 4px; border-radius: 4px; background: #6b7280; } &.tucked:not(:has(#detail:not([hidden]))) #grip { display: none; }
   #list header { padding: 20px 16px 2px; touch-action: none; } h1 { font-size: 20px; line-height: 1.3; } #tabs { margin: 0 14px; } #tabs button { min-height: 42px; } #tuck { display: none; } #dock { top: 18px; right: 12px; height: 30px; } #list header { padding-right: 56px; }
   #detail { padding: 24px 14px calc(12px + env(safe-area-inset-bottom)); } #rows { padding-bottom: calc(12px + env(safe-area-inset-bottom)); }
