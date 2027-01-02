@@ -180,7 +180,7 @@ for d in DOORS:
 HAVE["Simple Key (Rosary Bank)"] |= done("Hang_06", "bank_door")
 HAVE["Simple Key (Deep Docks)"] |= done("Room_Forge", "dock_sealed_gate")
 HAVE["Simple Key (Wormways)"] |= done("Crawl_02", "aspid_sealed_gate_stone")
-HAVE["Simple Key (Green Prince)"] |= done("Dust_02", "Prince Cell Door")
+HAVE["Simple Key (Green Prince)"] |= g("UnlockedDustCage")  # the cell door's own bool stays false after he is out
 
 FLEAS = sum(1 for k, v in P.items() if k.startswith("SavedFlea_") and v) + sum(map(g, ("CaravanLechSaved", "tamedGiantFlea", "MetTroupeHunterWild")))  # Kratt, the Huge Flea and Vog have flags of their own
 ACCEPTED = {n for n, d in saved("QuestCompletionData").items() if d["IsAccepted"]}

@@ -118,6 +118,7 @@
     if (!p) people.push(p = { name, at: w.giverAt, area, wares: [], wishes: [] });
     p.name = name; p.giver = w.giver; p.wishes.push(w);   // a shopkeeper with wishes is one person
   }
+  if (D.prince) people.push({ ...D.prince, wares: [], wishes: [] });   // nothing to sell or ask: `says` is what there is to know
   for (const p of people) { const n = (s) => p.wishes.filter((w) => w.state === s).length; p.left = p.wares.filter((i) => i.c !== 'taken'); p.does = [[p.left.length, 'to buy'], [n('offered'), 'on offer'], [n('open'), 'accepted'], [n('later'), 'not on offer yet']].filter(([k]) => k); }
   const endOf = (i) => (/^(Accept|Hand in): /.exec(i.n) || [])[1];
   const keeperOf = (i) => {   // who sells it, or gives or takes the wish: they get the pin, not each thing they have
@@ -133,15 +134,15 @@
     b.append(el('i', 'g'), wishIcon(w), t, bar(w)); b.onclick = () => show(w === wish && !picked ? null : w, null, true, from); return b;
   }
   function personRow(p) {
-    const b = el('button', `row${p === who ? ' on' : ''}${p.does.length || p.more ? '' : ' idle'}`), img = el('img'), t = el('span', '', p.name); img.src = face(p); img.alt = ''; b.dataset.n = p.name;
-    t.append(el('small', '', [p.area, p.does.map(([n, s]) => `${n} ${s}`).join(', ') || (p.more ? 'the save can\'t say what is left' : 'nothing left')].filter(Boolean).join(': ')));
+    const b = el('button', `row${p === who ? ' on' : ''}${p.does.length || p.more || p.says ? '' : ' idle'}`), img = el('img'), t = el('span', '', p.name); img.src = face(p); img.alt = ''; b.dataset.n = p.name;
+    t.append(el('small', '', [p.area, p.does.map(([n, s]) => `${n} ${s}`).join(', ') || p.says || (p.more ? 'the save can\'t say what is left' : 'nothing left')].filter(Boolean).join(': ')));
     b.append(img, t); b.onclick = () => show(null, null, true, p === who && !wish && !picked ? null : p); return b;
   }
-  const face = (p) => D.traders[p.by] || D.givers[p.giver] || (p.by ? D.icons.trader : wishIcon(p.wishes.find((w) => w.state !== 'done') || p.wishes[0]).src);
+  const face = (p) => D.traders[p.by || p.id] || D.givers[p.giver] || (p.by || p.says ? D.icons.trader : wishIcon(p.wishes.find((w) => w.state !== 'done') || p.wishes[0]).src);
   function toPerson(box) { const b = el('button', 'back to', `\u2039 ${who.name}`); b.setAttribute('aria-label', `Back to ${who.name}`); b.onclick = () => show(null, null, true, who); box.append(b); }
   function personPage(box, p) {
-    const close = el('button', 'back close', 'Close'), top = el('div', 'keeper'), t = el('div'), art = el('img', D.traders[p.by] || D.givers[p.giver] ? '' : 'none'), card = el('section', 'shop'); close.onclick = () => show(null, null);
-    art.src = face(p); art.alt = ''; t.append(el('small', '', p.by ? p.wishes.length ? 'Shop and wishes' : 'Shop' : 'Wishes')); if (p.area) t.append(el('b', '', p.area)); top.append(art, t); card.append(top);
+    const close = el('button', 'back close', 'Close'), top = el('div', 'keeper'), t = el('div'), art = el('img', D.traders[p.by || p.id] || D.givers[p.giver] ? '' : 'none'), card = el('section', 'shop'); close.onclick = () => show(null, null);
+    art.src = face(p); art.alt = ''; t.append(el('small', '', p.by ? p.wishes.length ? 'Shop and wishes' : 'Shop' : p.says ? 'Now in' : 'Wishes')); if (p.area) t.append(el('b', '', p.area)); top.append(art, t); card.append(top);
     const ware = (i) => {
       const r = el('button', `ware${i.c === 'taken' ? ' got' : ''}`), img = el('img'), n = el('span', '', i.item); img.src = iconOf(i); img.alt = ''; if (i.c !== 'taken') n.append(el('small', '', said(i)));
       r.append(img, n, i.c === 'taken' ? el('small', '', 'Got it') : price(i.shop)); r.onclick = () => show(null, i, true, p); return r;
@@ -150,7 +151,7 @@
       const stock = el('div', 'stock'); stock.append(...p.left.map(ware), ...p.wares.filter((i) => i.c === 'taken').map(ware), ...(p.more || []).map((m) => { const r = el('div', 'ware'), img = el('img'); img.src = D.icons.trader; img.alt = ''; r.append(img, el('span', '', m.item), price(m)); return r; }));
       card.append(el('h3', '', `For sale, you carry ${fmt(D.save.rosaries)} rosaries`), stock);
     }
-    box.append(close, el('h2', '', p.name), card);
+    box.append(close, el('h2', '', p.name), card); if (p.says) box.append(el('p', '', p.says));
     for (const [s, title] of [['offered', 'You can accept now'], ['open', 'Accepted'], ['later', 'Not on offer yet'], ['done', 'Finished']]) { const l = p.wishes.filter((w) => w.state === s); if (l.length) box.append(el('h3', '', title), ...l.map((w) => wishRow(w, p))); }
     if (p.by) box.append(el('p', 'note', 'Area maps, map pins, furnishings, shard pouches and rosary strings aren\'t listed.'));
     if (p.more) box.append(el('p', 'note warn', 'The map can\'t tell which of these you have bought.'));
@@ -196,14 +197,15 @@
       const p = wish ? null : keeperOf(i), s = p && all.find((o) => o.p === p && o.at[0] === i.at[0] && o.at[1] === i.at[1]);
       if (s) s.has.push(i); else all.push(p ? { at: i.at, p, has: [i] } : { at: i.at, i });
     }
+    for (const p of people) if (p.says && !wish && (who && !picked ? p === who : query ? personHit(p) : on.v.size && D.kinds.every((k) => !k[2] || on.k.has(k[0])))) all.push({ at: p.at, p, has: [] });   // filters narrowed to some kinds leave him out
     if (who && !wish && !picked && who.at && !all.length) all.push({ at: who.at, p: who, has: [] });
     return all;
   }
   function personPin({ at, p, has }) {   // → its element and tooltip
-    const order = Object.keys(VERDICT), best = has.map((i) => i.c).sort((a, b) => order.indexOf(a) - order.indexOf(b))[0] || 'blocked', MOST = 8;
-    const d = el('div', `pin face c-${best}${at[2] === 'exact' ? '' : ' approx'}${p === who || has.includes(picked) ? ' on' : ''}`), img = el('img'), tip = el('div'); img.alt = ''; img.src = face(p);
-    d.append(img, el('i', 'g')); if (has.length > 1) d.append(el('b', 'many', has.length));
-    tip.append(el('b', '', p.name)); for (const i of has.slice(0, MOST)) { const r = el('div', '', i.shop ? i.item : i.n); if (i.shop && i.c !== 'taken') r.append(' ', price(i.shop)); tip.append(r); }
+    const order = Object.keys(VERDICT), best = has.map((i) => i.c).sort((a, b) => order.indexOf(a) - order.indexOf(b))[0] || (p.says ? '' : 'blocked'), MOST = 8;
+    const d = el('div', `pin face${best && ` c-${best}`}${at[2] === 'exact' ? '' : ' approx'}${p === who || has.includes(picked) ? ' on' : ''}`), img = el('img'), tip = el('div'); img.alt = ''; img.src = face(p);
+    d.append(img); if (best) d.append(el('i', 'g')); if (has.length > 1) d.append(el('b', 'many', has.length));
+    tip.append(el('b', '', p.name)); if (p.says) tip.append(el('span', '', `${p.area}: ${p.says}`)); for (const i of has.slice(0, MOST)) { const r = el('div', '', i.shop ? i.item : i.n); if (i.shop && i.c !== 'taken') r.append(' ', price(i.shop)); tip.append(r); }
     if (has.length > MOST) tip.append(el('span', '', `and ${has.length - MOST} more`));
     d.who = p; d.open = () => show(null, null, true, p); return [d, tip];
   }
@@ -500,7 +502,7 @@
     box.scrollTop = 0;
   }
   const wishHit = (w) => ['quest wish', w.name, w.asks, w.giver, w.hand, w.reward, ...w.parts.map((p) => p.n)].join(' ').toLowerCase().includes(query);
-  const personHit = (p) => [p.name, p.area, p.by ? 'shop vendor' : '', ...p.wares.map((i) => i.n), ...(p.more || []).map((m) => m.item), ...p.wishes.map((w) => w.name)].join(' ').toLowerCase().includes(query);
+  const personHit = (p) => [p.name, p.area, p.says || '', p.by ? 'shop vendor' : '', ...p.wares.map((i) => i.n), ...(p.more || []).map((m) => m.item), ...p.wishes.map((w) => w.name)].join(' ').toLowerCase().includes(query);
   function setTab(t) { if (t !== tab) { tab = t; $('#rows').scrollTop = 0; keep('tab', t); } }
   function itemRow(i) {
     const r = el('button', `row${i === picked ? ' on' : ''}`), t = el('span', '', i.n); r.dataset.n = i.n; r.innerHTML = `<img alt="" src="${iconOf(i)}">`;
@@ -617,7 +619,7 @@
       if (done.length) { const d = el('details'), s = el('summary', 'w-done'); s.append(el('i', 'g'), `Finished (${done.length})`); d.open = !!query || doneOpen || (wish && wish.state === 'done'); d.ontoggle = () => { if (!query) doneOpen = d.open; }; d.append(s, ...done.map((w) => { const r = wishRow(w); r.dataset.n = w.name; return r; })); box.append(d); }
     } else if (tab === 'people') {
       const busy = (p) => p.does.some(([, s]) => s !== 'not on offer yet') ? 2 : p.does.length || p.more ? 1 : 0;
-      for (const [title, l] of [['Shops', folk.filter((p) => p.by)], ['Wish givers', folk.filter((p) => !p.by)]]) if (l.length) box.append(el('h3', '', `${title} (${l.length})`), ...l.sort((a, b) => busy(b) - busy(a) || a.name.localeCompare(b.name)).map(personRow));
+      for (const [title, l] of [['Shops', folk.filter((p) => p.by)], ['Wish givers', folk.filter((p) => p.giver && !p.by)], ['Others', folk.filter((p) => p.says)]]) if (l.length) box.append(el('h3', '', `${title} (${l.length})`), ...l.sort((a, b) => busy(b) - busy(a) || a.name.localeCompare(b.name)).map(personRow));
     } else if (tab === 'done') completion(box);
     else if (query) group(log.filter((w) => w.name.toLowerCase().includes(query)), 'Wishes', 'open');
     for (const c of tab === 'items' ? Object.keys(VERDICT) : []) {

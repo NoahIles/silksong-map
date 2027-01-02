@@ -539,6 +539,17 @@ def caravan():
     return next(({"at": p[1:3], "area": name} for p in GEO["pins"] if p[0] == "caravan" and p[3] == scene), None)
 
 
+PRINCE = [("Sinner's Road", "Locked in a cage. A Simple Key opens it."), ("Choral Chambers", "Standing in a hall near the spa."),
+          ("Cogwork Core", "Kneeling where the Cogwork Dancers fought. Talk to him."), ("Verdania", "Home, past Craw Lake in Greymoor. The Elegy of the Deep takes you into his memory.")]
+
+
+def prince():
+    """The Green Prince, who moves on as the game does: {name, id, at, area, says}. None before his cage is found, and after the Clover Dancers, when he is gone."""
+    n = P.get("GreenPrinceLocation", 0); free = P.get("UnlockedDustCage")
+    if not (n or free or "Dust_02" in P["scenesVisited"]) or P.get("defeatedCloverDancers") or not 0 <= n < len(PRINCE): return None
+    return {"name": "Green Prince", "id": "green-prince", "at": GEO["prince"][n], "area": PRINCE[n][0], "says": "Out of his cage, but still beside it." if free and not n else PRINCE[n][1]}
+
+
 def data():
     its = items()
     sv = C.S; first = lambda k, d=None: P.get(k, d)
@@ -558,7 +569,7 @@ def data():
                      "rosaries": first("geo", 0), "missing": C.MISSING, "bench": {"scene": P["respawnScene"], "at": bench, "name": next((G["rooms"][r] for r, s in GEO["rooms"].items() if s == P["respawnScene"]), P["respawnScene"])}},
             "game": {"act": C.ACT, "mapped": P.get("scenesMapped") or [], "mappedRead": True, "visited": P["scenesVisited"], "quill": bool(P.get("hasQuill")), "mapAll": bool(P.get("mapAllRooms")), "maps": maps,
                      "pd": {k: v for k, v in P.items() if k in VARS and k not in ("CurrentCrestID", "MazeEntranceScene")}},
-            "caravan": caravan(), "done": done, "next": plan, "journal": log, "wishes": wishes(), "vendors": vendors(its), "kinds": [(k[0], NEW_WISH if LOG and k is KINDS[0] else k[1], k[2]) for k in KINDS], "items": its, "labels": {a: [mid([p[0] for p in v]), mid([p[1] for p in v])] for a, v in labels.items() if len(v) > 2},
+            "caravan": caravan(), "done": done, "next": plan, "journal": log, "wishes": wishes(), "vendors": vendors(its), "prince": prince(), "kinds": [(k[0], NEW_WISH if LOG and k is KINDS[0] else k[1], k[2]) for k in KINDS], "items": its, "labels": {a: [mid([p[0] for p in v]), mid([p[1] for p in v])] for a, v in labels.items() if len(v) > 2},
             "pins": [p for p in GEO["pins"] if p[0] in ("bench", "bellway", "ventrica")], "boxes": {k: v for k, v in GEO["boxes"].items() if k.lower() in used},
             "masks": {k: v for k, v in GEO["masks"].items() if k in used}}
 
@@ -585,7 +596,7 @@ if __name__ == "__main__":
     D["icons"] |= {f"journal:{e['name']}": "data:image/webp;base64," + b64(f"{ART}/journal/{e['id']}.webp") for e in D["journal"] if e["icon"]}
     D["moves"] = {n: "data:image/webp;base64," + b64(f) for n in names if os.path.exists(f := f"{ART}/moves/{slug(n.replace(':', ''))}.webp")}
     D["traders"] = {}                                        # the game's own art if ss-traders.py has cut it, else the small figures from the build
-    for v in {i["shop"]["by"] for i in D["items"] if i["shop"]}:
+    for v in {i["shop"]["by"] for i in D["items"] if i["shop"]} | {"green-prince"}:
         f = next((f for d in (f"{ART}/traders", f"{art}/traders") if os.path.exists(f := f"{d}/{v}.webp")), None)
         if f: D["traders"][v] = "data:image/webp;base64," + b64(f)
     D["givers"] = {g: "data:image/webp;base64," + b64(f) for g in {w["giver"] for w in D["wishes"]} if g for f in glob.glob(f"{ART}/traders/*.webp") if os.path.basename(f)[:-5] in slug(g)}

@@ -33,6 +33,7 @@ FIGURES = {  # vendor, or words of a wish's `giver` in logic/wishes.json: bundle
     "huntress": ("tk2dcollections_assets_areaswamp", "Huntress Cln", "Huntress0006"),
     "mergwin": ("tk2dcollections_assets_areasong", "Great Gourmand Cln", "servant_idle0000"),
     "nuu": ("tk2dcollections_assets_areagreymoor", "Hunter Fan Inside Cln", "Hunter_fan_idle0003"),
+    "green-prince": ("tk2dcollections_assets_areagreymoor", "Green Prince Stand Cln", "Prince_Stand0000"),
     "bell-beast": ("tk2dcollections_assets_areabellway", "Bone Beast NPC Cln", "BB_shake0000"),
 }
 BOARDS = {  # the same for wish boards: atlas, sprite. Songclave's has none of its own

@@ -185,6 +185,16 @@ def flea_caravan():
         tablet = its["Accept: Passing of the Age"]; check(f"caravan at stop {at}: Fleatopia reached", tablet["c"] == "reach" and tablet["route"]["legs"], tablet["c"])
 
 
+def green_prince():
+    """Where the save's GreenPrinceLocation puts him, and when there is nobody to show."""
+    at = lambda **kw: page_data(save(**kw))["prince"]; area = lambda **kw: (at(**kw) or {}).get("area")
+    check("not before his cage is found", at() is None, at())
+    caged, free = at(scenesVisited=["Tut_01", "Bonetown", "Dust_02"]), at(UnlockedDustCage=True); check("caged, then out", "Simple Key" in caged["says"] and "Out of" in free["says"] and caged["at"] == free["at"], (caged, free))
+    got = [area(UnlockedDustCage=True, GreenPrinceLocation=n) for n in range(4)]; check("he moves on", got == ["Sinner's Road", "Choral Chambers", "Cogwork Core", "Verdania"], got)
+    there = [at(UnlockedDustCage=True, GreenPrinceLocation=n)["at"] for n in range(4)]; check("four places, all exact", len({tuple(p) for p in there}) == 4 and {p[2] for p in there} == {"exact"}, there)
+    check("gone once the Clover Dancers are beaten", at(UnlockedDustCage=True, GreenPrinceLocation=3, defeatedCloverDancers=True) is None, "still there")
+
+
 def souls():
     stays = items(save())
     # What the wishes ask for, by what the save says of each wish
@@ -298,7 +308,7 @@ def counted():
     act3 = dict(blackThreadWorld=True, hasSuperJump=True, hasNeedolinMemoryPowerup=True)
     expect("12 Void Masses in reach", items(quests("Destroy Thread Cores", **act3)), "Dark Hearts - Mask Shard", "wish")
     expect("Verdania shut", items(save(**act3)), "Conjoined Heart", "after", text="Simple Key")
-    prince = save(**act3); prince["sceneData"]["persistentBools"]["serializedList"] = [{"SceneName": "Dust_02", "ID": "Prince Cell Door", "Value": True}]
+    prince = save(**act3, UnlockedDustCage=True)
     expect("Verdania open", items(prince), "Conjoined Heart", "reach")
 
 
@@ -460,7 +470,7 @@ def real():
     HERE.log.append((True, f"{len(files)} real saves"))
 
 
-GROUPS = {g.__name__: g for g in (shops, flags, one_way_wall, wrong_side, church, library, flea_caravan, souls, wish_parts, log_icons, wish_states, cursed, sentinel, counted, wish_list, sea, routes, fallen_tower, abyss, last_bench, completion, hunters_journal, where_next, coverage, real)}
+GROUPS = {g.__name__: g for g in (shops, flags, one_way_wall, wrong_side, church, library, flea_caravan, green_prince, souls, wish_parts, log_icons, wish_states, cursed, sentinel, counted, wish_list, sea, routes, fallen_tower, abyss, last_bench, completion, hunters_journal, where_next, coverage, real)}
 
 
 def run(group):
@@ -484,7 +494,7 @@ def page(chromium, out):
     """A save file in the game's format, through ss-map.sh, then the page clicked through."""
     os.makedirs(out, exist_ok=True)
     s = save(tools=("Compass", "Straight Pin", "Shakra Ring", "Sting Shard", "Curve Claws", "Lava Charm", "Bell Bind", "Poison Pouch"),
-             bag={"Tool Metal": 1, "Snare Soul Swamp Bug": 1}, QuestCompletionData={"savedData": [{"Name": "Soul Snare", "Data": {"IsAccepted": True, "IsCompleted": False}}]}, SeenFleaCaravan=True, CaravanTroupeLocation=2, **{k: True for k in ("bellShrineBoneForest", "bellShrineWilds", "defeatedBellBeast", "defeatedLace1", "PurchasedForgeToolKit", *BOUGHT,
+             bag={"Tool Metal": 1, "Snare Soul Swamp Bug": 1}, QuestCompletionData={"savedData": [{"Name": "Soul Snare", "Data": {"IsAccepted": True, "IsCompleted": False}}]}, SeenFleaCaravan=True, CaravanTroupeLocation=2, GreenPrinceLocation=3, UnlockedDustCage=True, **{k: True for k in ("bellShrineBoneForest", "bellShrineWilds", "defeatedBellBeast", "defeatedLace1", "PurchasedForgeToolKit", *BOUGHT,
                  "MerchantEnclaveShellFragment", "MerchantEnclaveSpoolPiece", "PurchasedBelltownSpoolSegment", "purchasedGrindleSpoolPiece", "purchasedGrindleToolKit", "wardBossDefeated", "PurchasedArchitectToolKit")})
     hexkey = KEY.encode().hex()
     body = subprocess.run(["openssl", "enc", "-aes-256-ecb", "-K", hexkey], input=json.dumps(s).encode(), capture_output=True, check=True).stdout

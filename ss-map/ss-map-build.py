@@ -16,6 +16,9 @@ sources) and never committed to this public repo.
 """
 import ast, base64, collections, gzip, json, re, sys, zlib
 
+# Where the Green Prince is, by the save's GreenPrinceLocation (DustCage, Song04, CogDancers, Clover): his object in each scene (1.1.33502).
+PRINCE = [("Dust_02", 19.0, 25.5), ("Song_04", 60.7, 5.2), ("Cog_Dancers", 20.1, 9.4), ("Clover_01", 116.4, 10.2)]
+
 
 def main(ap, graph, pc, wishes, out):
     rd = lambda p: open(p, encoding="utf-8").read()
@@ -98,7 +101,7 @@ def main(ap, graph, pc, wishes, out):
     needle = {k: int(v) for k, v in re.findall(r'"(\w+)": (\d+)', re.search(r"const NEEDLE = (.*)", js)[1])}
     shop = [{k: r[k] for k in ("vendor", "tool", "name", "price", "craftmetal") if k in r} | {"scenes": scenes[r["vendor"]]} for r in (json.loads(l.strip().rstrip(",")) for l in rows("SHOP"))]
     stalls = {v: p for v, s in scenes.items() if (p := place(s[0]))}
-    geo = {"rooms": rooms, "ports": P, "edges": edges, "loc": loc, "stations": stations, "pins": pins, "benches": benches, "locks": locks, "masks": masks, "boxes": boxes, "shop": shop, "stalls": stalls, "needle": needle}
+    geo = {"rooms": rooms, "ports": P, "edges": edges, "loc": loc, "stations": stations, "pins": pins, "benches": benches, "locks": locks, "masks": masks, "boxes": boxes, "shop": shop, "stalls": stalls, "prince": [place(*p) for p in PRINCE], "needle": needle}
     with open(out, "wb") as f: f.write(gzip.compress(json.dumps(geo, separators=(",", ":")).encode(), mtime=0))
     how = collections.Counter(v[3] for v in loc.values()); ph = collections.Counter(p[4] for p in P.values())
     print(f"{out}: {sum(bool(v) for v in rooms.values())}/{len(rooms)} rooms with a scene, {len(P)}/{len(port)} ports placed {dict(ph)}, {len(loc)} locations {dict(how)}")
