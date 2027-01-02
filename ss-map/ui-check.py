@@ -162,7 +162,38 @@ def phone(pg, b):
     ph.tap("#q"); ok("phone: searching gets the tall sheet", high() == up); ok("phone: nothing sticks out", not ph.evaluate("[...document.querySelectorAll('html, .panel, #rows')].some((e) => e.scrollWidth > e.clientWidth + 1)"))
 
 
-PARTS = {f.__name__: f for f in (filters, wishes, wish_log, completion, places, feedback, reload, phone)}
+def people(pg, b):
+    pg.click("#tabs [data-tab=people]"); rows = pg.locator("#rows .row").all_inner_texts(); text = pg.inner_text("#rows")
+    givers, shops = pg.evaluate("[new Set(SSMAP.D.wishes.map((w) => w.giver).filter(Boolean)).size, SSMAP.D.vendors.length]"); both = pg.evaluate("SSMAP.people.filter((p) => p.by && p.wishes.length).length")
+    ok("people: every shopkeeper and wish giver, once", len(rows) == givers + shops - both and both == 1 and len(set(rows)) == len(rows), (len(rows), givers, shops, both))
+    ok("people: the couriers and Squill are there", "Couriers Tipp and Pill" in text and "Squill" in text and not any(x in text for x in ("undefined", "null")), text)
+    had = pg.locator(".pin").count(); pg.click("#rows .row:has-text('Tipp and Pill')"); pg.wait_for_timeout(300); want = pg.evaluate("SSMAP.D.wishes.filter((w) => /Tipp and Pill/.test(w.giver)).length")
+    ok("people: the couriers' page has all their wishes, the map marks them", (pg.locator("#detail .wish").count(), pg.inner_text(".here.end"), pg.locator(".pin").count()) == (want, "Couriers Tipp and Pill", 0) and want >= 8, want); pg.screenshot(path=f"{out}/ui-people.png")
+    pg.locator("#detail .wish").first.click(); ok("people: a wish leads back to them", "Tipp and Pill" in pg.inner_text(".back.to")); pg.keyboard.press("Escape"); ok("people: Escape goes back, then closes", pg.inner_text("#detail h2") == "Couriers Tipp and Pill")
+    pg.reload(); pg.wait_for_timeout(1500); ok("people: link and tab outlast a reload", pg.inner_text("#detail h2") == "Couriers Tipp and Pill" and pg.get_attribute("#tabs [data-tab=people]", "aria-pressed") == "true")
+    pg.keyboard.press("Escape"); ok("people: closing brings the pins back, and the keyboard to the row", pg.locator(".pin").count() == had and not pg.locator("#detail").is_visible() and "Tipp" in pg.evaluate("document.activeElement.dataset.n"))
+    pg.fill("#q", "snitch pick"); ok("people: found by what they sell", [r.split("\n")[0] for r in pg.locator("#rows .row").all_inner_texts()] == ["Grindle"], pg.inner_text("#rows")); pg.click("#rows .row"); pg.click("#detail .ware:has-text('Snitch Pick')"); ok("people: a ware opens its page, and back", pg.inner_text("#detail h2") == "Snitch Pick" and "Grindle" in pg.inner_text(".back.to")); pg.click(".back.to"); pg.wait_for_timeout(300); pg.screenshot(path=f"{out}/ui-people-shop.png"); pg.keyboard.press("Escape"); pg.fill("#q", "")
+    odd = pg.evaluate("""() => { const bad = []; for (const p of SSMAP.people) { SSMAP.show(null, null, true, p); const d = document.querySelector('#detail'), n = p.wares.length + (p.more || []).length; if (/undefined|null|NaN/.test(d.innerText) || d.querySelectorAll('.ware').length !== n || d.querySelectorAll('.wish').length !== p.wishes.length || !(n + p.wishes.length) || !p.at || d.scrollWidth > d.clientWidth + 1) bad.push(p.name); } SSMAP.show(null, null); return bad; }"""); ok("people: every page is sound and has a place", not odd, odd)
+
+
+def dock(pg, b):
+    """The sheet on an upright phone, a sidebar on its side or when asked for."""
+    box = lambda s="#list": pg.evaluate("(s) => { const r = document.querySelector(s).getBoundingClientRect(); return [r.x, r.y, r.width, r.height].map(Math.round); }", s)
+    fits = lambda: pg.evaluate("[...document.querySelectorAll('html, .panel, #rows, #tabs, #list header')].filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.id || e.tagName)")
+    sidebar = lambda w, h, s="#list": (r := box(s))[0] < 20 and r[2] < w * .65 and r[3] > h * .9
+    for w, h in ((669, 435), (900, 400)):
+        pg.set_viewport_size({"width": w, "height": h}); pg.wait_for_timeout(200); ok(f"dock {w}x{h}: a sidebar, no button", sidebar(w, h) and not pg.locator("#dock").is_visible() and not fits(), (box(), fits())); pg.screenshot(path=f"{out}/ui-dock-{w}.png")
+    for w, h in ((435, 669), (360, 740)):
+        pg.set_viewport_size({"width": w, "height": h}); pg.wait_for_timeout(400); ok(f"dock {w}x{h}: a sheet at first", box()[2] == w and box()[3] < h * .6 and not fits(), (box(), fits())); pg.screenshot(path=f"{out}/ui-dock-{w}-sheet.png")
+        pg.click("#dock"); pg.wait_for_timeout(300); ok(f"dock {w}x{h}: the button makes it a sidebar", sidebar(w, h) and not pg.locator("#grip").is_visible() and not fits(), (box(), fits())); pg.screenshot(path=f"{out}/ui-dock-{w}-side.png")
+        pg.fill("#q", "a"); ok(f"dock {w}x{h}: tabs with counts fit", not fits(), fits()); pg.screenshot(path=f"{out}/ui-dock-{w}-search.png"); pg.fill("#q", "")
+        pg.evaluate("SSMAP.pick(SSMAP.items.find((i) => i.route))"); pg.wait_for_timeout(300); d = box("#detail"); seen = pg.evaluate("(x) => [...document.querySelectorAll('.step.goal')].filter((e) => e.getBoundingClientRect().x > x).length", d[0] + d[2])
+        ok(f"dock {w}x{h}: a route shows beside the sidebar", sidebar(w, h, "#detail") and seen == 1, (d, seen)); pg.screenshot(path=f"{out}/ui-dock-{w}-route.png"); pg.click("#detail .close")
+        cut = pg.evaluate("""() => { const bad = []; for (const p of SSMAP.people) { SSMAP.show(null, null, true, p); if ([...document.querySelectorAll('#detail, #detail .shop, #detail .keeper, #detail .stock')].some((e) => e.scrollWidth > e.clientWidth + 1)) bad.push(p.name); } SSMAP.show(null, null); return bad; }"""); ok(f"dock {w}x{h}: no person's page is cut off", not cut, cut)
+        pg.reload(); pg.wait_for_timeout(1500); ok(f"dock {w}x{h}: remembered", sidebar(w, h)); pg.click("#dock"); pg.wait_for_timeout(400); ok(f"dock {w}x{h}: and back to the sheet", box()[2] == w)
+
+
+PARTS = {f.__name__: f for f in (filters, wishes, wish_log, completion, places, people, dock, feedback, reload, phone)}
 if not sys.argv[4:]:
     runs = [subprocess.Popen([sys.executable, *sys.argv, n], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) for n in PARTS]
     with ThreadPoolExecutor(len(runs)) as pool:

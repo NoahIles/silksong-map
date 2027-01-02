@@ -5,7 +5,7 @@
   const VERDICT = { reach: ['Reachable', 'You can get this now.'], tricky: ['Tricky', 'Needs precise movement or an easy skip.'], after: ['After another pickup', ''],
     accept: ['Accept the wish first', 'Nothing to get there before you accept the wish. The route goes to where it is given.'],
     wish: ['Wish reward', 'Given for finishing a wish, not picked up here. The route goes to where it is handed over.'], noroute: ['No route known', 'The pin is where the game puts it, but the route checker has no Sea of Sorrow rooms: it can\'t say how to get there, or whether you can yet.'], blocked: ['Blocked', ''], taken: ['Taken', ''] };
-  const phone = matchMedia('(max-width: 760px)');
+  const small = matchMedia('(max-width: 760px)'), upright = matchMedia('(orientation: portrait)'), sheeted = () => document.body.classList.contains('sheet');   // sheeted: the list is a sheet at the bottom, see layout()
   const pt = (x, y) => L.latLng(-y, x);
 
   /* ── The map: the game's own pieces, drawn tile by tile from the atlas ── */
@@ -61,14 +61,14 @@
   const caravan = D.caravan && L.marker(pt(...D.caravan.at), { zIndexOffset: 500, riseOnHover: true, keyboard: false, icon: L.divIcon({ className: '', iconSize: [48, 48], iconAnchor: [24, 80], html: `<div class="caravan"><img alt="Flea Caravan" src="${D.icons.caravan}"></div>` }) })
     .bindTooltip(`<b>Flea Caravan</b><span>Now at ${D.caravan.area}</span>`, { direction: 'top', offset: [0, -80] }).addTo(map);   // held above its place, clear of the pins there
   const bench = D.save.bench;
-  if (bench.at) L.marker(pt(bench.at[0], bench.at[1]), { interactive: false, zIndexOffset: 1000, icon: L.divIcon({ className: '', iconSize: [0, 0], html: `<div class="here">${phone.matches ? 'Bench' : 'Your last bench'}</div>` }) }).addTo(map);
+  if (bench.at) L.marker(pt(bench.at[0], bench.at[1]), { interactive: false, zIndexOffset: 1000, icon: L.divIcon({ className: '', iconSize: [0, 0], html: `<div class="here">${small.matches ? 'Bench' : 'Your last bench'}</div>` }) }).addTo(map);
 
   /* ── Pins ── */
   const on = { v: new Set(['reach', 'tricky', 'after', 'accept', 'wish', 'noroute', 'blocked']), k: new Set(D.kinds.filter((k) => k[2]).map((k) => k[0])) };
   const iconOf = (i) => D.icons[i.n] || D.icons[D.kinds.find((k) => k[0] === i.k)[1]];
   const PLACE = { room: 'Only the room is known, so the pin is in its middle.', off: 'The game has it outside the shape the map draws for its room, so this spot is approximate.', door: 'It is inside a room the map doesn\'t draw, so the pin is at that room\'s door.' };
   const pins = L.layerGroup().addTo(map);
-  let query = '', picked = null, wish = null, tab = 'items', tags = [];   // wish: the one the map is kept to
+  let query = '', picked = null, wish = null, who = null, tab = 'items', tags = [];   // wish, who: the wish or person the map is kept to
   const fmt = (n) => n.toLocaleString('en');
   function price(s) {   // what a ware costs, each currency with its icon
     const e = el('span', 'price');
@@ -108,18 +108,52 @@
     w.todo = [...ends, ...todo]; w.rest = all.filter((p) => !left(p)); w.all = [...w.first.map((p) => p.i), ...w.todo, ...w.rest.map((p) => p.i)];
     w.num = new Map([...w.before, ...w.todo].filter((i) => far(i) && i.c !== 'accept').map((i, n) => [i, n + 1]));
   }
+  const people = D.vendors.map((v) => ({ ...v, wares: D.items.filter((i) => i.shop && i.shop.by === v.by), wishes: [] }));
+  for (const w of D.wishes) if (w.giver) {   // 'the couriers Tipp and Pill in Bellhart': who, and where
+    const [, n, area] = /^(?:the )?(.*?)(?:,? (?:in|at|on|when called to) (?:the )?(.*))?$/.exec(w.giver), name = n[0].toUpperCase() + n.slice(1);
+    let p = people.find((q) => q.name === name || (q.by && name.includes(q.name)));
+    if (!p) people.push(p = { name, at: w.giverAt, area, wares: [], wishes: [] });
+    p.name = name; p.wishes.push(w);   // a shopkeeper with wishes is one person
+  }
+  for (const p of people) { const n = (s) => p.wishes.filter((w) => w.state === s).length; p.left = p.wares.filter((i) => i.c !== 'taken'); p.does = [[p.left.length, 'to buy'], [n('offered'), 'on offer'], [n('open'), 'accepted'], [n('later'), 'not on offer yet']].filter(([k]) => k); }
   const endOf = (i) => (/^(Accept|Hand in): /.exec(i.n) || [])[1];
   const bar = (w) => { if (!w.of) return ''; const e = el('span', 'count', `${w.n} of ${w.of}`), b = el('i'); b.style.setProperty('--p', `${100 * w.n / w.of}%`); e.append(b); return e; };
-  function wishRow(w) {   // one line of the log; on an item's page it leads to the wish
+  function wishRow(w, from = null) {   // one line of the log; on an item's page it leads to the wish
     const b = el('button', `row wish w-${w.state}${w === wish ? ' on' : ''}`), t = el('span', '', w.name), next = [...w.num.keys()][0], a = (s) => s && t.append(el('small', '', s));
     if (w.story) a('Main story');
     if (w.state === 'offered') a(`From ${w.giver}`); else if (w.state === 'later') a(`Waits for ${w.why}`); else if (w.state === 'done') a(w.reward && `Reward: ${w.reward}`); else if (!next) a(w.todo.some((i) => i.c === 'noroute') ? 'On the map, no route known' : w.note || 'Nothing to reach for it yet');
     if (next && w.state !== 'offered') a(`${w.state === 'later' && !w.before.includes(next) ? 'You can already get' : 'Next'}: ${endOf(next) ? `hand it in to ${w.hand}` : next.n}, ${steps(next)}`);
-    b.append(el('i', 'g'), t, bar(w)); b.onclick = () => show(w === wish && !picked ? null : w, null); return b;
+    b.append(el('i', 'g'), t, bar(w)); b.onclick = () => show(w === wish && !picked ? null : w, null, true, from); return b;
+  }
+  function personRow(p) {
+    const b = el('button', `row${p === who ? ' on' : ''}${p.does.length || p.more ? '' : ' idle'}`), img = el('img'), t = el('span', '', p.name); img.src = face(p); img.alt = ''; b.dataset.n = p.name;
+    t.append(el('small', '', [p.area, p.does.map(([n, s]) => `${n} ${s}`).join(', ') || (p.more ? 'the save can\'t say what is left' : 'nothing left')].filter(Boolean).join(': ')));
+    b.append(img, t); b.onclick = () => show(null, null, true, p === who && !wish && !picked ? null : p); return b;
+  }
+  const face = (p) => D.traders[p.by] || (p.by ? D.icons.trader : D.icons.Lore);
+  function toPerson(box) { const b = el('button', 'back to', `\u2039 ${who.name}`); b.setAttribute('aria-label', `Back to ${who.name}`); b.onclick = () => show(null, null, true, who); box.append(b); }
+  function personPage(box, p) {
+    const close = el('button', 'back close', 'Close'), top = el('div', 'keeper'), t = el('div'), art = el('img', D.traders[p.by] ? '' : 'none'), card = el('section', 'shop'); close.onclick = () => show(null, null);
+    art.src = face(p); art.alt = ''; t.append(el('small', '', p.by ? p.wishes.length ? 'Shop and wishes' : 'Shop' : 'Wishes')); if (p.area) t.append(el('b', '', p.area)); top.append(art, t); card.append(top);
+    const ware = (i) => {
+      const r = el('button', `ware${i.c === 'taken' ? ' got' : ''}`), img = el('img'), n = el('span', '', i.item); img.src = iconOf(i); img.alt = ''; if (i.c !== 'taken') n.append(el('small', '', said(i)));
+      r.append(img, n, i.c === 'taken' ? el('small', '', 'Got it') : price(i.shop)); r.onclick = () => show(null, i, true, p); return r;
+    };
+    if (p.by) {
+      const stock = el('div', 'stock'); stock.append(...p.left.map(ware), ...p.wares.filter((i) => i.c === 'taken').map(ware), ...(p.more || []).map((m) => { const r = el('div', 'ware'), img = el('img'); img.src = D.icons.trader; img.alt = ''; r.append(img, el('span', '', m.item), price(m)); return r; }));
+      card.append(el('h3', '', `For sale, you carry ${fmt(D.save.rosaries)} rosaries`), stock);
+    }
+    box.append(close, el('h2', '', p.name), card);
+    for (const [s, title] of [['offered', 'You can accept now'], ['open', 'Accepted'], ['later', 'Not on offer yet'], ['done', 'Finished']]) { const l = p.wishes.filter((w) => w.state === s); if (l.length) box.append(el('h3', '', title), ...l.map((w) => wishRow(w, p))); }
+    if (p.by) box.append(el('p', 'note', 'Area maps, map pins, furnishings, shard pouches and rosary strings aren\'t listed.'));
+    if (p.more) box.append(el('p', 'note warn', 'The map can\'t tell which of these you have bought.'));
+    if (p.moves) box.append(el('p', 'note', 'Turns up in more than one place, so may not be at the pin.'));
+    if (!p.at) box.append(el('p', 'note warn', 'The place is unknown, so it has no pin.')); else if (PLACE[p.at[2]]) box.append(el('p', 'note warn', PLACE[p.at[2]]));
+    box.append(fix); box.scrollTop = 0;
   }
   function wishPage(box, w) {
     const close = el('button', 'back close', 'Close'), v = el('div', `verdict w-${w.state}`); close.onclick = () => show(null, null);
-    v.append(el('i', 'g'), el('span', '', STANDS[w.state]), bar(w)); box.append(close, el('h2', '', w.name), v, el('p', '', w.asks));
+    v.append(el('i', 'g'), el('span', '', STANDS[w.state]), bar(w)); box.append(close); if (who) toPerson(box); box.append(el('h2', '', w.name), v, el('p', '', w.asks));
     if (w.why) box.append(el('p', 'note warn', `Waits for ${w.why}.`));
     const part = (i, had) => {
       const r = el('button', `part c-${i.c}`), img = el('img'), t = el('span', '', { Accept: `Accept it from ${w.giver}`, 'Hand in': `Hand it in to ${w.hand}` }[endOf(i)] || i.n), n = w.num.get(i), out = w.rest.some((p) => p.i === i);
@@ -144,14 +178,15 @@
     box.append(fix); box.scrollTop = 0;
   }
   const marksOf = (w) => [['Accept here', w.giverAt, w.state === 'later'], ['Hand in here', w.handAt, w.state === 'open' && w.n < w.of]].filter(([, at, now]) => at && now);
+  const go = (p) => { if (p.at) fit(L.latLngBounds([pt(p.at[0], p.at[1])]), 1.5); };
   const frame = (w) => { const at = [...w.all.map((i) => i.at), ...marksOf(w).map((m) => m[1])].filter(Boolean); if (at.length) fit(L.latLngBounds(at.map((p) => pt(p[0], p[1]))), 1.5); };
   const hit = (i) => [i.n, i.for ? `${i.for.join(' ')} quest wish` : '', i.k, i.area, i.scene, i.req].join(' ').toLowerCase().includes(query);
   const listed = () => D.items.filter((i) => i === picked || (on.v.has(i.c) && (query ? hit(i) : on.k.has(i.k))));
-  const shown = () => wish ? wish.all : listed();
+  const shown = () => wish ? wish.all : who && !picked ? who.left : listed();
   let size = 36;
   function drawPins() {
     pins.clearLayers(); tags = [];
-    size = Math.round(Math.max(18, Math.min(phone.matches ? 30 : 36, 36 + 9 * (map.getZoom() + .6)))); if (wish) size = Math.max(size, 30);   // smaller as the map gets smaller, but a wish has few
+    size = Math.round(Math.max(18, Math.min(small.matches ? 30 : 36, 36 + 9 * (map.getZoom() + .6)))); if (wish) size = Math.max(size, 30);   // smaller as the map gets smaller, but a wish has few
     const groups = [], gap = size + 2;
     for (const i of shown()) {
       if (!i.at) continue;
@@ -169,6 +204,7 @@
         .bindTooltip(tip, { direction: 'top', offset: [(n - (g.length - 1) / 2) * gap, -18] }).on('click', () => { if (!i.bare) pick(i); }).addTo(pins);
     });
     if (wish && !picked) for (const [text, at] of marksOf(wish)) L.marker(pt(at[0], at[1]), { interactive: false, zIndexOffset: 800, icon: L.divIcon({ className: '', iconSize: [0, 0], html: `<div class="here end">${text}</div>` }) }).addTo(pins);
+    if (who && !wish && !picked && who.at) L.marker(pt(who.at[0], who.at[1]), { interactive: false, zIndexOffset: 800, icon: L.divIcon({ className: '', iconSize: [0, 0], html: el('div', `here end${who.left.length ? ' over' : ''}`, who.name) }) }).addTo(pins);
     placeNames();
   }
 
@@ -258,7 +294,7 @@
   const marks = L.layerGroup().addTo(map);
   function placeBadges() {   // steps too close to tell apart share one badge, at a true place: never moved aside
     marks.clearLayers();
-    const groups = [], gap = phone.matches ? 24 : 30;
+    const groups = [], gap = small.matches ? 24 : 30;
     for (const b of [...badges].reverse()) {
       const p = map.latLngToLayerPoint(pt(b.spot[0], b.spot[1])), g = groups.find((q) => Math.abs(q.p.x - p.x) < gap + (q.list.length - 1) * 9 && Math.abs(q.p.y - p.y) < gap - 4);
       if (g) g.list.unshift(b); else groups.push({ p, list: [b] });
@@ -272,7 +308,7 @@
   }
   map.on('zoomend', () => { placeBadges(); drawPins(); });
   map.on('click', (e) => {   // a finger is wider than a pin: a near miss takes the nearest one
-    if ($('#more').open && phone.matches) { $('#more').open = false; return; }
+    if ($('#more').open && small.matches) { $('#more').open = false; return; }
     if (picked || !matchMedia('(pointer: coarse)').matches) return;
     const { clientX: x, clientY: y } = e.originalEvent, away = (p) => { const r = p.getBoundingClientRect(); return Math.hypot(r.x + r.width / 2 - x, r.y + r.height / 2 - y); };
     const [p] = [...document.querySelectorAll('.pin')].filter((q) => !q.item.bare).sort((a, b) => away(a) - away(b));
@@ -286,7 +322,7 @@
   const cover = () => tall(Math.min(level, 1));   // how much of the map it hides; at its tallest there is no map to speak of
   let drag = null;
   for (const e of [$('#grip'), $('#list header')]) {
-    e.onpointerdown = (v) => { if (phone.matches && v.isPrimary) { drag = { y: v.clientY, h: $('#list').offsetHeight, by: 0 }; e.setPointerCapture(v.pointerId); } };
+    e.onpointerdown = (v) => { if (sheeted() && v.isPrimary && !v.target.closest('#dock')) { drag = { y: v.clientY, h: $('#list').offsetHeight, by: 0 }; e.setPointerCapture(v.pointerId); } };
     e.onpointermove = (v) => {
       if (!drag) return;
       drag.by = drag.y - v.clientY; if (Math.abs(drag.by) < 6) return;
@@ -297,13 +333,13 @@
       const { h, by } = drag; drag = null; document.body.classList.remove('dragging'); if (Math.abs(by) < 6) return;
       const to = h + by + Math.sign(by) * 70; setSheet([0, 1, 2].sort((a, b) => Math.abs(tall(a) - to) - Math.abs(tall(b) - to))[0]); pulled = true; setTimeout(() => { pulled = false; }, 50);
     };
-    e.onclick = () => { if (phone.matches && !pulled) setSheet(level === 1 ? 0 : 1); };
+    e.onclick = (v) => { if (sheeted() && !pulled && !v.target.closest('#dock')) setSheet(level === 1 ? 0 : 1); };
   }
   let pulled = false;   // the click that ends a pull is not a tap
   function fit(b, max = 2.6) {
-    const own = picked || wish, d = $('#detail').getBoundingClientRect(), beside = innerWidth > 1250;   // the detail panel is over the list, or across from it
-    const named = wish && !picked, side = named ? 60 : 30, left = phone.matches ? side : Math.max($('#list').getBoundingClientRect().right, beside ? 0 : d.right) + side, right = phone.matches ? side : beside && own ? 440 : named ? 70 : 40;
-    map.fitBounds(b, { paddingTopLeft: [left, own ? 70 : 24], paddingBottomRight: [right, phone.matches ? cover() + (named ? 50 : 30) : named ? 50 : own ? 90 : 24], maxZoom: max, animate: false });
+    const own = picked || wish || who, low = sheeted(), d = $('#detail').getBoundingClientRect(), beside = innerWidth > 1250;   // the detail panel is over the list, or across from it
+    const named = (wish || who) && !picked, tight = small.matches && !low, side = tight ? 14 : named ? 60 : 30, left = low ? side : Math.max($('#list').getBoundingClientRect().right, beside ? 0 : d.right) + side, right = low || tight ? side : beside && own ? 440 : named ? 70 : 40;
+    map.fitBounds(b, { paddingTopLeft: [left, own ? 70 : 24], paddingBottomRight: [right, low ? cover() + (named ? 50 : 30) : named ? 50 : own ? 90 : 24], maxZoom: max, animate: false });
   }
 
   /* ── Feedback: hands the note and what's on screen to a Claude session.
@@ -315,7 +351,7 @@
     return [`Improve the Silksong map${D.ask.url ? ` (${D.ask.url})` : ''}: ${say.value.trim()}`, '',
       `Source: the silksong-map repo you are in; its README says how to check a change.`, '',
       `On screen: map from ${document.lastModified}, Act ${D.save.act}, last bench ${bench.name} (${bench.scene}), centre ${Math.round(c.lng)},${Math.round(-c.lat)} zoom ${map.getZoom().toFixed(1)}, window ${innerWidth}x${innerHeight}.`,
-      ...(wish ? [`Wish open: ${wish.name}, ${STANDS[wish.state]}, ${wish.n} of ${wish.of}`] : []), ...(i ? [`Selected: ${i.n} (${i.scene}), ${i.v}`] : []),
+      ...(wish ? [`Wish open: ${wish.name}, ${STANDS[wish.state]}${wish.of ? `, ${wish.n} of ${wish.of}` : ''}`] : who ? [`Person open: ${who.name}`] : []), ...(i ? [`Selected: ${i.n} (${i.scene}), ${i.v}`] : []),
       ...(i && i.route ? [`Route shown: ${i.route.legs.map((l) => l.steps.map((s) => `${s.n}. ${s.text}`).join('; ')).join(' | ').slice(0, 1500)}`] : [])].join('\n');
   };
   say.value = sessionStorage.getItem(DRAFT) || ''; fix.open = !!say.value;
@@ -352,15 +388,15 @@
   /* ── Panels ── */
   const KEPT = 'ssmap-filters'; let kept = {}, doneOpen = false;
   const keep = (k, v) => { kept[k] = v; try { localStorage.setItem(KEPT, JSON.stringify(kept)); } catch { /* not kept */ } };
-  const pick = (i, move) => show(wish && (!i || wish.all.includes(i)) ? wish : null, i, move);   // a part keeps its wish open, anything else leaves it
-  function show(w, i, move = true) {
-    const was = picked || wish; wish = w; picked = i; location.replace('#' + encodeURIComponent([w && `wish:${w.name}`, i && i.n].filter(Boolean).join('|')));
-    if (w && !was) $('#more').open = false;   // the filters don't touch a wish's pins, only cover them
+  const pick = (i, move) => { const w = wish && (!i || wish.all.includes(i)) ? wish : null; show(w, i, move, w && who); };   // a part keeps its wish open, anything else leaves it
+  function show(w, i, move = true, p = null) {   // p: the person whose page this is, or the one it was opened from
+    const was = picked || wish || who; wish = w; picked = i; who = p; location.replace('#' + encodeURIComponent([w ? `wish:${w.name}` : p && !i && `who:${p.name}`, i && i.n].filter(Boolean).join('|')));
+    if ((w || p) && !was) $('#more').open = false;   // the filters don't touch a wish's pins, only cover them
     if (!i) marks.clearLayers();
-    document.body.classList.toggle('wishing', !!w); if (w || i) setSheet(1);
+    document.body.classList.toggle('wishing', !!w); if (w || i || p) setSheet(1);
     drawRoute(i); detail(); drawPins(); rows();
-    const f = w || i ? $('#detail') : was && [...$('#list').querySelectorAll('[data-n]')].find((r) => r.offsetParent && r.dataset.n === (was.name || was.n)); if (f) f.focus({ preventScroll: true });   // the button pressed is gone or covered: keep the keyboard's place
-    if (w && !i && move) frame(w);
+    const f = w || i || p ? $('#detail') : was && [...$('#list').querySelectorAll('[data-n]')].find((r) => r.offsetParent && r.dataset.n === (was.name || was.n)); if (f) f.focus({ preventScroll: true });   // the button pressed is gone or covered: keep the keyboard's place
+    if (w && !i && move) frame(w); if (p && !w && !i && move) go(p);
     if (i && move) { if (bounds) fit(bounds.pad(.06)); else if (i.at) fit(L.latLngBounds([pt(i.at[0], i.at[1])]), 1.5); }
   }
   /* A table of ways through: each row is one that works by itself */
@@ -384,12 +420,12 @@
     return t;
   }
   function detail() {
-    const box = $('#detail'), i = picked; $('#rows').before(fix); box.hidden = !i && !wish; box.replaceChildren();
-    if (!i) { if (wish) wishPage(box, wish); return; }
+    const box = $('#detail'), i = picked; $('#rows').before(fix); box.hidden = !i && !wish && !who; box.replaceChildren();
+    if (!i) { if (wish) wishPage(box, wish); else if (who) personPage(box, who); return; }
     const back = el('button', 'back close', 'Close'); back.onclick = () => show(null, null);
     if (wish) { const b = el('button', 'back to', `\u2039 ${wish.name}`); b.setAttribute('aria-label', `Back to ${wish.name}`); b.onclick = () => pick(null); box.append(back, b); }
     const v = el('div', `verdict c-${i.c}`); v.append(el('i', 'g'), el('span', '', ['reach', 'tricky', 'wish', 'accept', 'noroute'].includes(i.c) ? VERDICT[i.c][0] : i.v[0] + i.v.slice(1).replace(/^(FTER|LOCKED)/, (m) => m.toLowerCase())));
-    if (!wish) box.append(back);
+    if (!wish) { box.append(back); if (who) toPerson(box); }
     box.append(el('h2', '', i.n), v);
     if (i.shop) box.append(trader(i));
     for (const w of wishOf(i)) if (w !== wish) box.append(wishRow(w));
@@ -416,7 +452,7 @@
         if (s.how) t.append(el('small', 'how', s.how));
         if (s.uses && s.uses.length) { const d = el('details'); d.open = s.t === 'get'; d.append(el('summary', '', 'What this room asks'), ...s.uses.map((u, k) => ways(u, s.uses.length > 1 ? `Part ${k + 1} of ${s.uses.length}` : ''))); d.onclick = (e) => e.stopPropagation(); t.append(d); }
         li2.append(badge(s, false), t);
-        li2.onclick = () => { const b = badges.find((q) => q.s === s); if (!b) return; setSheet(1); map.setView(pt(b.spot[0], b.spot[1]), Math.max(map.getZoom(), 2.5), { animate: false }); if (phone.matches) map.panBy([0, cover() / 2], { animate: false }); b.e.classList.add('flash'); };
+        li2.onclick = () => { const b = badges.find((q) => q.s === s); if (!b) return; setSheet(1); map.setView(pt(b.spot[0], b.spot[1]), Math.max(map.getZoom(), 2.5), { animate: false }); if (sheeted()) map.panBy([0, cover() / 2], { animate: false }); b.e.classList.add('flash'); };
         li2.onkeydown = (e) => { if (e.key === 'Enter') li2.click(); };
         ol.append(li2);
       }
@@ -427,6 +463,7 @@
     box.scrollTop = 0;
   }
   const wishHit = (w) => ['quest wish', w.name, w.asks, w.giver, w.hand, w.reward, ...w.parts.map((p) => p.n)].join(' ').toLowerCase().includes(query);
+  const personHit = (p) => [p.name, p.area, p.by ? 'shop vendor' : '', ...p.wares.map((i) => i.n), ...(p.more || []).map((m) => m.item), ...p.wishes.map((w) => w.name)].join(' ').toLowerCase().includes(query);
   function setTab(t) { if (t !== tab) { tab = t; $('#rows').scrollTop = 0; keep('tab', t); } }
   function itemRow(i) {
     const r = el('button', `row${i === picked ? ' on' : ''}`), t = el('span', '', i.n); r.dataset.n = i.n; r.innerHTML = `<img alt="" src="${iconOf(i)}">`;
@@ -454,10 +491,10 @@
     box.append(el('h3', '', `Past 100%, up to ${full}%`)); line(sea, sea.names.length ? `Left: ${sea.names.join(', ')}` : '');
     box.append(el('h3', '', 'Not part of the percentage')); for (const p of more) line(p);
   }
-  const TABS = { items: 'Items', wishes: 'Wishes', done: 'Completion' };
+  const TABS = { items: 'Items', wishes: 'Wishes', people: 'People', done: 'Completion' };
   function rows() {
-    const box = $('#rows'), list = listed().filter((i) => i !== picked || on.v.has(i.c)), log = D.wishes.filter(wishHit), at = box.scrollTop; box.replaceChildren();
-    for (const b of $('#tabs').children) { b.setAttribute('aria-pressed', b.dataset.tab === tab); const n = { items: list, wishes: log }[b.dataset.tab]; b.textContent = TABS[b.dataset.tab] + (query && n ? ` (${n.length})` : ''); }
+    const box = $('#rows'), list = listed().filter((i) => i !== picked || on.v.has(i.c)), log = D.wishes.filter(wishHit), folk = people.filter(personHit), at = box.scrollTop; box.replaceChildren();
+    for (const b of $('#tabs').children) { b.setAttribute('aria-pressed', b.dataset.tab === tab); const n = { items: list, wishes: log, people: folk }[b.dataset.tab]; b.textContent = TABS[b.dataset.tab] + (query && n ? ` (${n.length})` : ''); }
     $('#mine').hidden = tab !== 'items' || !!query; $('#mine').replaceChildren(...D.wishes.filter((w) => w.state === 'open').sort((a, b) => b.num.size - a.num.size).map((w) => {   // the accepted ones, a click away from the items too
       const b = chip(`wish:${w.name}`, '<i class="g"></i>', w === wish, () => show(w === wish && !picked ? null : w, null)); b.classList.add('w-open'); b.dataset.n = w.name; b.append(w.name); if (w.of) b.append(' ', el('b', '', `${w.n}/${w.of}`)); return b;
     }));
@@ -467,6 +504,9 @@
       group(of('open').sort((a, b) => b.num.size - a.num.size), 'Accepted', 'open'); group(of('offered'), 'You can accept now', 'offered');
       group(of('later').sort((a, b) => !!b.num.size - !!a.num.size), 'Waiting for something', 'later');
       if (done.length) { const d = el('details'), s = el('summary', 'w-done'); s.append(el('i', 'g'), `Finished (${done.length})`); d.open = !!query || doneOpen || (wish && wish.state === 'done'); d.ontoggle = () => { if (!query) doneOpen = d.open; }; d.append(s, ...done.map((w) => { const r = wishRow(w); r.dataset.n = w.name; return r; })); box.append(d); }
+    } else if (tab === 'people') {
+      const busy = (p) => p.does.some(([, s]) => s !== 'not on offer yet') ? 2 : p.does.length || p.more ? 1 : 0;
+      for (const [title, l] of [['Shops', folk.filter((p) => p.by)], ['Wish givers', folk.filter((p) => !p.by)]]) if (l.length) box.append(el('h3', '', `${title} (${l.length})`), ...l.sort((a, b) => busy(b) - busy(a) || a.name.localeCompare(b.name)).map(personRow));
     } else if (tab === 'done') completion(box);
     else if (query) group(log.filter((w) => w.name.toLowerCase().includes(query)), 'Wishes', 'open');
     for (const c of tab === 'items' ? Object.keys(VERDICT) : []) {
@@ -474,7 +514,7 @@
       const h = el('h3', `c-${c}`); h.append(el('i', 'g'), `${VERDICT[c][0]} (${part.length})`); box.append(h);
       box.append(...part.map(itemRow));
     }
-    if (!box.children.length) box.append(el('p', 'none', tab === 'wishes' ? 'No wish matches. Try another word, or look under Items.' : 'Nothing matches. Try another word or turn a filter on.'));
+    if (!box.children.length) box.append(el('p', 'none', tab === 'wishes' ? 'No wish matches. Try another word, or look under Items.' : tab === 'people' ? 'Nobody matches. Try another word, or look under Items.' : 'Nothing matches. Try another word or turn a filter on.'));
     box.scrollTop = at; const cur = box.querySelector('.on'); if (cur) cur.scrollIntoView({ block: 'nearest' });
   }
   const chip = (key, html, pressed, click) => { const b = el('button', 'chip'); b.dataset.key = key; b.innerHTML = html; b.setAttribute('aria-pressed', pressed); b.onclick = () => { const p = b.getAttribute('aria-pressed') !== 'true'; b.setAttribute('aria-pressed', p); click(p); }; return b; };
@@ -489,6 +529,14 @@
   $('#q').onfocus = () => setSheet(2);   // room for the results above the keyboard
   for (const b of $('#tabs').children) b.onclick = () => { setTab(b.dataset.tab); rows(); };
   $('#fold').onclick = () => $('#list').classList.toggle('folded');
+  let side = false;   // the player wants the sidebar on an upright phone too
+  const zoom = L.control.zoom({ position: 'bottomright' }).addTo(map);
+  function layout() {   // the one place that decides: a sheet on an upright phone unless told otherwise, else a sidebar, narrow on any phone
+    const may = small.matches && upright.matches, sheet = may && !side, c = document.body.classList, b = $('#dock');
+    c.toggle('sheet', sheet); c.toggle('compact', !sheet && (small.matches || innerHeight <= 520));
+    b.hidden = !may; b.title = sheet ? 'Show as a sidebar' : 'Show at the bottom'; b.setAttribute('aria-label', b.title); zoom.setPosition(sheet ? 'topright' : 'bottomright');
+  }
+  $('#dock').onclick = () => { side = !side; keep('side', side); layout(); setSheet(1); }; addEventListener('resize', layout);
   const tuck = (t) => { document.body.classList.toggle('tucked', t); $('#untuck').hidden = !t; };
   $('#tuck').onclick = () => tuck(true); $('#untuck').onclick = () => tuck(false);
   for (const box of document.querySelectorAll('#more .chips')) {   // each group of chips gets its own pair of buttons
@@ -502,12 +550,12 @@
   const key = (stroke, dash, w, t) => `<span><svg><line x1="2" y1="6" x2="32" y2="6" stroke="${stroke}" stroke-width="${w}" stroke-dasharray="${dash}" stroke-linecap="round"/></svg>${t}</span>`;
   $('#legend').innerHTML = '<span><b class="step" style="--l:var(--route);min-width:20px;padding:0;height:20px;font-size:11px;line-height:16px">1</b>Exit or item, placed from the game\'s files</span><span><b class="step guess" style="min-width:20px;padding:0;height:20px;font-size:11px;line-height:16px">1</b>Place not exact</span>'
     + key('#ff5c5c', '8 8', 4, 'Way through a room: follows its shape on the map, not the jumps') + key('#5fe0e6', '2 9', 3, 'Ride') + key('#d8d8d8', '2 9', 2.5, 'Guess');
-  L.control.zoom({ position: phone.matches ? 'topright' : 'bottomright' }).addTo(map);
-  addEventListener('keydown', (e) => { if (e.key === 'Escape' && (picked || wish)) picked ? pick(null) : show(null, null); if (e.key === '/' && e.target !== $('#q') && e.target !== say) { e.preventDefault(); $('#q').focus(); } });
+  addEventListener('keydown', (e) => { if (e.key === 'Escape' && (picked || wish || who)) picked && wish ? pick(null) : show(null, null, true, picked || wish ? who : null); if (e.key === '/' && e.target !== $('#q') && e.target !== say) { e.preventDefault(); $('#q').focus(); } });
 
   // Filters outlast a reload: only the chips the player has flipped are kept, so a new kind still starts at its default.
   const filters = [...document.querySelectorAll('#more .chip')];
   try { kept = JSON.parse(localStorage.getItem(KEPT)) || {}; } catch { /* storage off or garbled: the defaults */ }
+  side = kept.side === true; layout();
   map.setView(pt(M.W / 2, M.H / 2), 0);
   fit(L.latLngBounds([pt(280, 200), pt(2420, 1950)]), 1);
   for (const b of filters) if (kept[b.dataset.key] !== undefined && String(kept[b.dataset.key]) !== b.getAttribute('aria-pressed')) b.click();
@@ -515,8 +563,9 @@
   if (Object.hasOwn(TABS, kept.tab)) tab = kept.tab;
   drawPins(); rows(); count();
   const [want, part] = decodeURIComponent(location.hash.slice(1)).toLowerCase().split('|'), named = (l, k, n) => n && l.find((o) => o[k].toLowerCase() === n);
-  const asked = !want ? null : named(D.wishes, 'name', want.replace(/^wish:/, '')), item = !want || want.startsWith('wish:') ? null : named(D.items, 'n', want) || (!asked && D.items.find((i) => i.c !== 'taken' && (i.n + ' ' + i.scene).toLowerCase().includes(want)));
-  if (item) pick(item); else if (asked) show(asked, named(asked.all.filter((i) => !i.bare), 'n', part) || null);
+  const person = want?.startsWith('who:') && named(people, 'name', want.slice(4));
+  const asked = !want ? null : named(D.wishes, 'name', want.replace(/^wish:/, '')), item = !want || /^(wish|who):/.test(want) ? null : named(D.items, 'n', want) || (!asked && D.items.find((i) => i.c !== 'taken' && (i.n + ' ' + i.scene).toLowerCase().includes(want)));
+  if (person) show(null, null, true, person); else if (item) pick(item); else if (asked) show(asked, named(asked.all.filter((i) => !i.bare), 'n', part) || null);
   // A reload, by hand or for a newer map, keeps the view; a link opened afresh still goes to what it names.
   const VIEW = 'ssmap-view';
   if (performance.getEntriesByType('navigation')[0]?.type === 'reload') try { const [lat, lng, zoom] = JSON.parse(sessionStorage.getItem(VIEW)); map.setView([lat, lng], zoom, { animate: false }); } catch { /* nothing kept */ }
@@ -531,5 +580,5 @@
     };
     check(); setInterval(check, 30000); document.addEventListener('visibilitychange', check);
   }
-  globalThis.SSMAP = { D, maskOf, map, pick, show, inside, badges: () => badges, items: D.items, fit };
+  globalThis.SSMAP = { D, people, maskOf, map, pick, show, inside, badges: () => badges, items: D.items, fit };
 })();

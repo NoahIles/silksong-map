@@ -354,6 +354,17 @@ def completion(its):
     return {"rows": rows, "sea": {"name": "Sea of Sorrow", "icon": "Maps", "n": sum(h for _, h in sea), "of": len(sea), "names": [n for n, h in sea if not h]}, "more": [dict(zip(("name", "icon", "n", "of"), m)) for m in more]}
 
 
+def vendors(its):
+    """Every shopkeeper. The wares are the items' own; `more` is the stock of a Sea of Sorrow shop, which the logic has no locations for."""
+    rooms, out = {w["vendor"]: w["scenes"] for w in GEO["shop"]}, {}
+    for i in its:
+        if (s := i["shop"]) and s["by"] not in out: out[s["by"]] = {"by": s["by"], "name": s["name"], "at": i["at"], "area": i["area"], "moves": len(rooms.get(s["by"], ())) > 1}
+    for v, at in GEO["stalls"].items():
+        if v not in out and rooms[v][0].startswith("bay_"):
+            out[v] = {"by": v, "name": v.title(), "at": at, "area": "Pharloom Bay", "more": [{"item": WARE.get(w["name"]) or title(w["tool"]), "price": w["price"]} for w in GEO["shop"] if w["vendor"] == v and ("tool" in w or w["name"] in WARE)]}
+    return [*out.values()]
+
+
 def selftest():
     """The pinned things must add up to 100%, by the game's own sum. Sea of Sorrow's 7 extra points aren't in the logic."""
     pts = [(name, len(set(scored(kind).values())) / per, of) for name, _, of, kind, per in SCORE]
@@ -388,7 +399,7 @@ def data():
                      "rosaries": first("geo", 0), "missing": C.MISSING, "bench": {"scene": P["respawnScene"], "at": bench, "name": next((G["rooms"][r] for r, s in GEO["rooms"].items() if s == P["respawnScene"]), P["respawnScene"])}},
             "game": {"act": C.ACT, "mapped": P.get("scenesMapped") or [], "mappedRead": True, "visited": P["scenesVisited"], "quill": bool(P.get("hasQuill")), "mapAll": bool(P.get("mapAllRooms")), "maps": maps,
                      "pd": {k: v for k, v in P.items() if k in VARS and k not in ("CurrentCrestID", "MazeEntranceScene")}},
-            "caravan": caravan(), "done": completion(its), "wishes": wishes(), "kinds": [k[:3] for k in KINDS], "items": its, "labels": {a: [mid([p[0] for p in v]), mid([p[1] for p in v])] for a, v in labels.items() if len(v) > 2},
+            "caravan": caravan(), "done": completion(its), "wishes": wishes(), "vendors": vendors(its), "kinds": [k[:3] for k in KINDS], "items": its, "labels": {a: [mid([p[0] for p in v]), mid([p[1] for p in v])] for a, v in labels.items() if len(v) > 2},
             "pins": [p for p in GEO["pins"] if p[0] in ("bench", "bellway", "ventrica")], "boxes": {k: v for k, v in GEO["boxes"].items() if k.lower() in used},
             "masks": {k: v for k, v in GEO["masks"].items() if k in used}}
 

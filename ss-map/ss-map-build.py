@@ -97,7 +97,8 @@ def main(ap, graph, pc, wishes, out):
     scenes = json.loads("{" + "".join(rows("VENDORS")).rstrip(",") + "}")
     needle = {k: int(v) for k, v in re.findall(r'"(\w+)": (\d+)', re.search(r"const NEEDLE = (.*)", js)[1])}
     shop = [{k: r[k] for k in ("vendor", "tool", "name", "price", "craftmetal") if k in r} | {"scenes": scenes[r["vendor"]]} for r in (json.loads(l.strip().rstrip(",")) for l in rows("SHOP"))]
-    geo = {"rooms": rooms, "ports": P, "edges": edges, "loc": loc, "stations": stations, "pins": pins, "benches": benches, "locks": locks, "masks": masks, "boxes": boxes, "shop": shop, "needle": needle}
+    stalls = {v: p for v, s in scenes.items() if (p := place(s[0]))}
+    geo = {"rooms": rooms, "ports": P, "edges": edges, "loc": loc, "stations": stations, "pins": pins, "benches": benches, "locks": locks, "masks": masks, "boxes": boxes, "shop": shop, "stalls": stalls, "needle": needle}
     with open(out, "wb") as f: f.write(gzip.compress(json.dumps(geo, separators=(",", ":")).encode(), mtime=0))
     how = collections.Counter(v[3] for v in loc.values()); ph = collections.Counter(p[4] for p in P.values())
     print(f"{out}: {sum(bool(v) for v in rooms.values())}/{len(rooms)} rooms with a scene, {len(P)}/{len(port)} ports placed {dict(ph)}, {len(loc)} locations {dict(how)}")
